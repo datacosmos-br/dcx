@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-pr-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.run_attempt == '1' }}
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   test:

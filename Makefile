@@ -296,7 +296,7 @@ release-platforms: validate build-all ## Gera releases para todas plataformas
 	@mkdir -p $(RELEASE_DIR)
 	@for platform in $(PLATFORMS); do \
 		echo ""; \
-		./scripts/create-platform-release.sh "$$platform" "$(VERSION)" "$(RELEASE_DIR)"; \
+		./scripts/create-platform-release.sh "$$platform" "$(VERSION)" "$(RELEASE_DIR)" || exit 1; \
 	done
 	@echo ""
 	$(OK) "Releases criados para todas plataformas"

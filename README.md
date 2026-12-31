@@ -53,9 +53,10 @@ dcx update
 
 # Plugin management
 dcx plugin list              # List installed plugins
-dcx plugin install REPO      # Install from GitHub
+dcx plugin install oracle    # Install a registered plugin
+dcx plugin install ORG/REPO@COMMIT  # Install any repo at a commit
 dcx plugin remove NAME       # Remove plugin
-dcx plugin update            # Update all plugins
+dcx plugin update            # Move plugins to their registered commits
 
 # Configuration
 dcx config show              # Show merged config
@@ -321,7 +322,7 @@ dc_plugin_list simple    # Simple list
 dc_plugin_install "datacosmos-br/dcx-oracle"
 
 # Remove plugin
-dc_plugin_remove "dcx-oracle"
+dc_plugin_remove "oracle"
 
 # Update plugins
 dc_plugin_update          # All plugins

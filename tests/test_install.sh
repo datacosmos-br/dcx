@@ -8,32 +8,19 @@ source "$(dirname "${BASH_SOURCE[0]}")/test_helpers.sh"
 INSTALLER="${LIB_DIR}/../install.sh"
 test_setup
 
-# Fixture installer: records its arguments when it runs.
-cat > "$TMP_DIR/plugin.sh" << EOF
-echo "\$*" > "$TMP_DIR/executed"
-EOF
-PLUGIN_SHA256=$(openssl dgst -sha256 -r "$TMP_DIR/plugin.sh" | cut -d' ' -f1)
+setup_plugin_repo
+echo content > "$TMP_DIR/file"
+FILE_SHA256=$(openssl dgst -sha256 -r "$TMP_DIR/file" | cut -d' ' -f1)
 
 # Run a snippet with install.sh loaded and downloads served from the fixture.
 with_installer() {
-    rm -f "$TMP_DIR/executed" "$TMP_DIR/requested"
     INSTALLER="$INSTALLER" FIXTURES="$TMP_DIR" bash -c '
         source "$INSTALLER"
         set -eo pipefail
-        _download() {
-            echo "$1" >> "$FIXTURES/requested"
-            [[ "$1" != *.sha256 ]] && cp "$FIXTURES/plugin.sh" "$2"
-        }
-        curl() {
-            echo "$*" >> "$FIXTURES/requested"
-            cat "$FIXTURES/plugin.sh"
-        }
+        _download() { [[ "$1" != *.sha256 ]] && cp "$FIXTURES/file" "$2"; }
         eval "$1"
     ' _ "$1"
 }
-
-requested() { [[ -e "$TMP_DIR/requested" ]]; }
-executed() { [[ -e "$TMP_DIR/executed" ]]; }
 
 #-------------------------------------------------------------------------------
 # Test Groups
@@ -41,26 +28,31 @@ executed() { [[ -e "$TMP_DIR/executed" ]]; }
 
 test_plugin_registry() {
     run_test "unregistered plugin is refused" "! with_installer '_install_plugin other'"
-    run_test "nothing is downloaded for it" "! requested"
-    run_test "a name with a path is refused" "! with_installer '_install_plugin a/b'"
-    run_test "nothing is downloaded for it" "! requested"
+    run_test "a name with a path is refused" "! with_installer '_install_plugin org/dcx-demo'"
+    run_test "nothing is installed" "[[ ! -e '$XDG_CONFIG_HOME' ]]"
+    run_test "lib/plugin.sh registers the same plugins" \
+        "[[ \$(grep -A2 'A PLUGIN_REGISTRY' '$INSTALLER' | tail -1) == \$(grep -A2 'A DCX_PLUGIN_REGISTRY' '$LIB_DIR/plugin.sh' | tail -1) ]]"
 }
 
-test_plugin_verification() {
-    run_test "plugin with a different checksum is refused" "! with_installer '_install_plugin oracle'"
-    run_test "its installer was downloaded" "requested"
-    run_test "its installer does not run" "! executed"
+test_plugin_commit() {
+    local missing
+    missing=$(printf '0%.0s' {1..40})
+    run_test "a commit that is not in the repository is refused" \
+        "! with_installer 'PLUGIN_REGISTRY[demo]=\"org/dcx-demo $missing\"; _install_plugin demo'"
+    run_test "it leaves nothing behind" "[[ ! -e '$DEMO_DIR' ]]"
 
-    run_test "verified plugin installs" \
-        "with_installer 'PLUGIN_INSTALLERS[oracle]=\"org/repo commit $PLUGIN_SHA256\"; _install_plugin oracle'"
-    run_test "its installer runs with --skip-dcx" "[[ \$(< '$TMP_DIR/executed') == --skip-dcx ]]"
+    local output
+    output=$(with_installer "PLUGIN_REGISTRY[demo]='org/dcx-demo $DEMO_COMMIT'; _install_plugins other,demo" 2>&1) && output+=" exit 0"
+    run_test "a failed plugin does not stop the next one" "[[ -f '$DEMO_DIR/plugin.yaml' ]]"
+    run_test "the plugin is at the registered commit" "[[ \$(git -C '$DEMO_DIR' rev-parse HEAD) == $DEMO_COMMIT ]]"
+    run_test "the failure is reported" "[[ \"\$output\" == *'1 plugin(s) failed'* && \"\$output\" != *'exit 0' ]]"
 }
 
 test_checksum_is_required() {
     run_test "matching checksum passes" \
-        "with_installer '_verify_checksum \"\$FIXTURES/plugin.sh\" $PLUGIN_SHA256'"
+        "with_installer '_verify_checksum \"\$FIXTURES/file\" $FILE_SHA256'"
     run_test "missing checksum tool fails" \
-        "! with_installer '_command_exists() { false; }; _verify_checksum \"\$FIXTURES/plugin.sh\" $PLUGIN_SHA256'"
+        "! with_installer '_command_exists() { false; }; _verify_checksum \"\$FIXTURES/file\" $FILE_SHA256'"
 
     local output
     output=$(with_installer "_install_remote '$TMP_DIR/prefix' 9.9.9" 2>&1) || true
@@ -73,7 +65,7 @@ test_checksum_is_required() {
 #-------------------------------------------------------------------------------
 
 describe "Plugin Registry" test_plugin_registry
-describe "Plugin Verification" test_plugin_verification
+describe "Plugin Commit" test_plugin_commit
 describe "Checksum Is Required" test_checksum_is_required
 
 test_summary

@@ -48,9 +48,9 @@ dc_copy_install_files() {
     mkdir -p "$install_dir"/{bin,lib,etc}
 
     # Copy core files
-    cp -r "${source_dir}/lib/"* "$install_dir/lib/" 2>/dev/null || true
-    cp -r "${source_dir}/etc/"* "$install_dir/etc/" 2>/dev/null || true
-    [[ -d "${source_dir}/bin/completions" ]] && cp -r "${source_dir}/bin/completions" "$install_dir/bin/" 2>/dev/null || true
+    cp -R "${source_dir}/lib/"* "$install_dir/lib/" 2>/dev/null || true
+    cp -R "${source_dir}/etc/"* "$install_dir/etc/" 2>/dev/null || true
+    [[ -d "${source_dir}/bin/completions" ]] && cp -R "${source_dir}/bin/completions" "$install_dir/bin/" 2>/dev/null || true
     [[ -f "${source_dir}/bin/dcx" ]] && cp "${source_dir}/bin/dcx" "$install_dir/bin/" 2>/dev/null || true
     cp "${source_dir}/VERSION" "$install_dir/" 2>/dev/null || true
 
@@ -97,6 +97,20 @@ dc_download_file() {
         wget -q "$url" -O "$output"
     else
         dc_error "Neither curl nor wget found"
+    fi
+}
+
+# Verify a downloaded file against the <file>.sha256 published next to it
+dc_verify_checksum() {
+    local dir="$1"
+    local name="$2"
+
+    if command -v sha256sum &>/dev/null; then
+        (cd "$dir" && sha256sum -c "${name}.sha256" >/dev/null)
+    elif command -v shasum &>/dev/null; then
+        (cd "$dir" && shasum -a 256 -c "${name}.sha256" >/dev/null)
+    else
+        dc_error "Neither sha256sum nor shasum found"
     fi
 }
 
@@ -152,7 +166,8 @@ dc_install_version() {
     # Create temp directory
     local tmp_dir
     tmp_dir=$(mktemp -d)
-    trap 'rm -rf "$tmp_dir"' EXIT
+    # shellcheck disable=SC2064  # tmp_dir is gone when the trap runs
+    trap "rm -rf '$tmp_dir'" EXIT
 
     # Determine download URLs
     local name="${DCX_PROJECT_NAME}"
@@ -179,10 +194,18 @@ dc_install_version() {
     fi
 
     dc_log "Downloading ${download_name}..."
-    dc_download_file "$download_url" "$tmp_dir/$download_name"
+    if ! dc_download_file "$download_url" "$tmp_dir/$download_name" ||
+        ! dc_download_file "${download_url}.sha256" "$tmp_dir/${download_name}.sha256"; then
+        dc_warn "Could not download ${download_name} and its checksum"
+        return 1
+    fi
+    if ! dc_verify_checksum "$tmp_dir" "$download_name"; then
+        dc_warn "Checksum verification failed for ${download_name}"
+        return 1
+    fi
 
     dc_log "Extracting..."
-    dc_extract_tarball "$tmp_dir/$download_name" "$tmp_dir"
+    dc_extract_tarball "$tmp_dir/$download_name" "$tmp_dir" || return 1
 
     # Find extracted directory
     local extracted_dir

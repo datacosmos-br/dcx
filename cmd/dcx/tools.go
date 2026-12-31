@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -66,9 +67,9 @@ type ToolConfig struct {
 // ToolsConfig represents the full tools.yaml configuration
 type ToolsConfig struct {
 	Settings struct {
-		AutoDownload   bool   `yaml:"auto_download"`
-		VerifyChecksum bool   `yaml:"verify_checksum"`
-		CacheDir       string `yaml:"cache_dir"`
+		VerifyChecksum bool `yaml:"verify_checksum"`
+		RetryCount     int  `yaml:"retry_count"` // Attempts per download.
+		Timeout        int  `yaml:"timeout"`     // Seconds per attempt.
 	} `yaml:"settings"`
 	Tools map[string]ToolConfig `yaml:"tools"`
 }
@@ -119,6 +120,16 @@ func handleTools(args []string) {
 				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 				os.Exit(1)
 			}
+		}
+
+	case "fetch":
+		if len(args) < 3 {
+			fmt.Fprintln(os.Stderr, "Usage: dcx tools fetch <platform> <dir> [tool...]")
+			os.Exit(1)
+		}
+		if err := toolsFetch(args[1], args[2], args[3:]); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
 		}
 
 	case "check":
@@ -212,13 +223,7 @@ func toolsInstall(name string, force bool) error {
 		return err
 	}
 
-	tool, ok := config.Tools[name]
-	if !ok {
-		return fmt.Errorf("unknown tool: %s", name)
-	}
-
-	binDir := getBinDir()
-	destPath := filepath.Join(binDir, name)
+	destPath := filepath.Join(getBinDir(), name)
 
 	// Check if already installed
 	if !force && isExecutable(destPath) {
@@ -226,34 +231,68 @@ func toolsInstall(name string, force bool) error {
 		return nil
 	}
 
-	platform := detectPlatform()
+	return fetchTool(config, name, detectPlatform(), destPath)
+}
+
+// toolsFetch downloads the named tools, or all of them, for platform into dir.
+// Without names, it leaves out the tools that have no release for platform.
+func toolsFetch(platform, dir string, names []string) error {
+	config, err := loadToolsConfig()
+	if err != nil {
+		return err
+	}
+
+	if len(names) == 0 {
+		for name, tool := range config.Tools {
+			if tool.URLs[platform] == "" {
+				fmt.Printf("%s has no release for %s\n", name, platform)
+				continue
+			}
+			names = append(names, name)
+		}
+		if len(names) == 0 {
+			return fmt.Errorf("no tools for platform %s", platform)
+		}
+	}
+
+	for _, name := range names {
+		dest := filepath.Join(dir, name)
+		if strings.HasPrefix(platform, "windows-") {
+			dest += ".exe"
+		}
+		if err := fetchTool(config, name, platform, dest); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// fetchTool downloads, verifies and extracts a tool's binary to destPath.
+func fetchTool(config *ToolsConfig, name, platform, destPath string) error {
+	tool, ok := config.Tools[name]
+	if !ok {
+		return fmt.Errorf("unknown tool: %s", name)
+	}
 	url, ok := tool.URLs[platform]
 	if !ok {
 		return fmt.Errorf("no download URL for %s on platform %s", name, platform)
 	}
-
-	// Replace version placeholder
 	url = strings.ReplaceAll(url, "{version}", tool.Version)
 
 	fmt.Printf("Installing %s v%s...\n", name, tool.Version)
 	fmt.Printf("  URL: %s\n", url)
 
-	// Download
-	cacheDir := getCacheDir()
-	os.MkdirAll(cacheDir, 0755)
-	os.MkdirAll(binDir, 0755)
-
-	ext := ".tar.gz"
-	if tool.Extract == "zip" || strings.HasSuffix(url, ".zip") {
-		ext = ".zip"
+	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
+		return err
 	}
-	archivePath := filepath.Join(cacheDir, fmt.Sprintf("%s-%s%s", name, tool.Version, ext))
+	archivePath := destPath + ".download"
+	defer os.Remove(archivePath)
 
 	fmt.Println("  Downloading...")
-	if err := downloadFile(url, archivePath); err != nil {
+	timeout := time.Duration(config.Settings.Timeout) * time.Second
+	if err := downloadFile(url, archivePath, timeout, config.Settings.RetryCount); err != nil {
 		return fmt.Errorf("download failed: %w", err)
 	}
-	defer os.Remove(archivePath)
 
 	if config.Settings.VerifyChecksum {
 		expected := tool.SHA256[platform]
@@ -271,14 +310,12 @@ func toolsInstall(name string, force bool) error {
 	if archiveBinary := tool.ArchiveBinary.ForPlatform(platform); archiveBinary != "" {
 		binaryToFind = archiveBinary
 	}
-	if ext == ".zip" {
-		if err := extractFromZip(archivePath, binaryToFind, destPath); err != nil {
-			return fmt.Errorf("extraction failed: %w", err)
-		}
-	} else {
-		if err := extractFromTarGz(archivePath, binaryToFind, destPath); err != nil {
-			return fmt.Errorf("extraction failed: %w", err)
-		}
+	extract := extractFromTarGz
+	if tool.Extract == "zip" || strings.HasSuffix(url, ".zip") {
+		extract = extractFromZip
+	}
+	if err := extract(archivePath, binaryToFind, destPath); err != nil {
+		return fmt.Errorf("extraction failed: %w", err)
 	}
 
 	fmt.Printf("  Installed: %s\n", destPath)
@@ -346,8 +383,21 @@ func toolsCheck(autoInstall bool) error {
 	return nil
 }
 
-func downloadFile(url, dest string) error {
-	resp, err := http.Get(url)
+// downloadFile makes up to attempts downloads of url, each within timeout.
+func downloadFile(url, dest string, timeout time.Duration, attempts int) error {
+	client := &http.Client{Timeout: timeout}
+	for attempt := 1; ; attempt++ {
+		err := download(client, url, dest)
+		if err == nil || attempt >= attempts {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "  Attempt %d/%d failed: %v\n", attempt, attempts, err)
+		time.Sleep(time.Second)
+	}
+}
+
+func download(client *http.Client, url, dest string) error {
+	resp, err := client.Get(url)
 	if err != nil {
 		return err
 	}
@@ -475,7 +525,7 @@ func extractFromZip(archive, binaryName, dest string) error {
 // Handles patterns like: gum, gum_0.14.5, yq_linux_amd64, sg, etc.
 func matchesBinaryName(filename, binaryName string) bool {
 	// Exact match
-	if filename == binaryName {
+	if filename == binaryName || filename == binaryName+".exe" {
 		return true
 	}
 
@@ -499,6 +549,8 @@ Commands:
   list [format]      List tools (table, json, simple)
   install <tool>     Install a specific tool
   install --all      Install all configured tools
+  fetch <platform> <dir> [tool...]
+                     Download tools for any platform into a directory
   check              Check if required tools are available
   check --auto       Check and auto-install missing tools
   help               Show this help

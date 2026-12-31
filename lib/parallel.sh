@@ -40,7 +40,7 @@ parallel_run() {
                 if kill -0 "$pid" 2>/dev/null; then
                     temp_pids+=("$pid")
                 else
-                    wait "$pid" || ((failed++))
+                    wait "$pid" || ((++failed))
                 fi
             done
             pids=("${temp_pids[@]}")
@@ -56,7 +56,7 @@ parallel_run() {
 
     # Wait for remaining jobs
     for pid in "${pids[@]}"; do
-        wait "$pid" || ((failed++))
+        wait "$pid" || ((++failed))
     done
 
     return $((failed > 0 ? 1 : 0))
@@ -131,7 +131,7 @@ parallel_batch() {
 
     for ((i = 0; i < ${#cmds[@]}; i += batch_size)); do
         local -a batch=("${cmds[@]:i:batch_size}")
-        parallel_run "$max_jobs" "${batch[@]}" || ((failed++))
+        parallel_run "$max_jobs" "${batch[@]}" || ((++failed))
     done
 
     return $((failed > 0 ? 1 : 0))
@@ -151,7 +151,7 @@ parallel_wait_all() {
         local job_pid
         job_pid=$(jobs -p | head -n1)
         [[ -z "$job_pid" ]] && break
-        wait "$job_pid" || ((failed++))
+        wait "$job_pid" || ((++failed))
     done
     return $((failed > 0 ? 1 : 0))
 }

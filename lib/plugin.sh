@@ -289,78 +289,68 @@ dc_plugin_list() {
 # dc_plugin_install - Install plugin(s) from GitHub
 #-------------------------------------------------------------------------------
 # Usage:
-#   dcx plugin install oracle                    # Short name → dcx-oracle
-#   dcx plugin install datacosmos-br/dcx-oracle  # Full repo path
-#   dcx plugin install oracle,monitor,backup     # Multiple plugins
+#   dcx plugin install oracle            # Registered plugin
+#   dcx plugin install org/repo@COMMIT   # Any repository, at a full commit hash
+#   dcx plugin install oracle,org/repo@COMMIT
+#
+# Git checks what it downloads against the commit hash.
 #-------------------------------------------------------------------------------
 
-# Default plugin organization
-DCX_PLUGIN_ORG="${DCX_PLUGIN_ORG:-datacosmos-br}"
+# Registered plugins: repository and reviewed commit (same list in install.sh)
+declare -grA DCX_PLUGIN_REGISTRY=(
+    ["oracle"]="datacosmos-br/dcx-oracle ce1986e5cb0c205e3023dc50dbb726e6a1c40003"
+)
 
-# Resolve short plugin name to full repo
-_dc_resolve_plugin_name() {
-    local name="$1"
+# Print "<repo> <commit>" for a registered plugin or an org/repo@COMMIT
+_dc_resolve_plugin() {
+    local input="$1" name entry
 
-    # If already has a slash, it's a full repo path
-    if [[ "$name" == *"/"* ]]; then
-        echo "$name"
+    if [[ "$input" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*@[0-9a-f]{40}$ ]]; then
+        echo "${input/@/ }"
         return 0
     fi
 
-    # Short name → datacosmos-br/dcx-<name>
-    echo "${DCX_PLUGIN_ORG}/dcx-${name}"
+    for name in "${!DCX_PLUGIN_REGISTRY[@]}"; do
+        entry="${DCX_PLUGIN_REGISTRY[$name]}"
+        if [[ "$input" == "$name" || "$input" == "${entry% *}" ]]; then
+            echo "$entry"
+            return 0
+        fi
+    done
+
+    echo "Unknown plugin: $input" >&2
+    echo "Registered: ${!DCX_PLUGIN_REGISTRY[*]}. For others, use org/repo@COMMIT with the full commit hash." >&2
+    return 1
+}
+
+# Check out a commit of a GitHub repository in a plugin directory
+_dc_checkout_plugin() {
+    local dir="$1" repo="$2" commit="$3"
+
+    git -C "$dir" fetch --quiet --depth 1 "https://github.com/${repo}.git" "$commit" &&
+        git -C "$dir" checkout --quiet --detach "$commit"
 }
 
 # Install single plugin
 _dc_install_single_plugin() {
-    local input="$1"
-    local repo
+    local source repo commit
+    source=$(_dc_resolve_plugin "$1") || return 1
+    read -r repo commit <<< "$source"
 
-    repo=$(_dc_resolve_plugin_name "$input")
-    local plugin_name
+    local plugin_name dest
     plugin_name=$(basename "$repo")
-
-    # Determine install directory
-    local dest
+    plugin_name="${plugin_name#dcx-}"
     dest="${XDG_CONFIG_HOME:-$HOME/.config}/dcx/plugins/${plugin_name}"
 
-    if [[ -d "$dest" ]]; then
+    if [[ -e "$dest" ]]; then
         echo "Plugin already installed: $plugin_name"
         echo "Use 'dcx plugin update $plugin_name' to update."
         return 1
     fi
 
-    echo "Installing plugin: $plugin_name (from $repo)"
-
-    # Try install.sh first (preferred method)
-    local install_url="https://raw.githubusercontent.com/${repo}/main/install.sh"
-    local tmp_installer="/tmp/dcx-plugin-install-$$.sh"
-
-    if curl -fsSL "$install_url" -o "$tmp_installer" 2>/dev/null; then
-        echo "Using install.sh from $repo..."
-        local gum_bin="${GUM:-gum}"
-        if command -v "$gum_bin" &>/dev/null; then
-            "$gum_bin" spin --title "Installing $plugin_name..." -- \
-                bash "$tmp_installer" --prefix "${XDG_CONFIG_HOME:-$HOME/.config}/dcx/plugins"
-        else
-            bash "$tmp_installer" --prefix "${XDG_CONFIG_HOME:-$HOME/.config}/dcx/plugins"
-        fi
-        rm -f "$tmp_installer"
-    else
-        # Fallback: git clone
-        echo "No install.sh found, using git clone..."
-        local install_msg="Cloning $repo..."
-        local gum_bin="${GUM:-gum}"
-        if command -v "$gum_bin" &>/dev/null; then
-            "$gum_bin" spin --title "$install_msg" -- \
-                git clone --depth 1 "https://github.com/$repo.git" "$dest"
-        else
-            echo "$install_msg"
-            git clone --depth 1 "https://github.com/$repo.git" "$dest"
-        fi
-    fi
-
-    if [[ ! -d "$dest" ]]; then
+    echo "Installing plugin: $plugin_name (from $repo at $commit)"
+    if ! git init --quiet "$dest" || ! _dc_checkout_plugin "$dest" "$repo" "$commit"; then
+        rm -rf "$dest"
         echo "Failed to install: $plugin_name"
         return 1
     fi
@@ -385,15 +375,13 @@ dc_plugin_install() {
 Usage: dcx plugin install <plugin> [plugin2] [plugin3] ...
 
 Plugin names:
-  oracle              Short name → datacosmos-br/dcx-oracle
-  org/repo            Full GitHub repo path
-  oracle,monitor      Comma-separated list
+  oracle              Registered plugin, at its reviewed commit
+  org/repo@COMMIT     Any GitHub repo, at a full commit hash
+  NAME,NAME           Comma-separated list
 
 Examples:
   dcx plugin install oracle
-  dcx plugin install oracle monitor backup
   dcx plugin install datacosmos-br/dcx-oracle
-  dcx plugin install oracle,monitor,backup
 EOF
         return 0
     fi
@@ -450,31 +438,43 @@ dc_plugin_remove() {
 }
 
 #-------------------------------------------------------------------------------
-# dc_plugin_update - Update a plugin
+# dc_plugin_update - Move plugins to the commit registered in this dcx version
 #-------------------------------------------------------------------------------
-dc_plugin_update() {
-    local name="${1:-}"
+_dc_update_plugin_dir() {
+    local plugin_dir="$1" name repo commit
+    name=$(dc_plugin_info "$plugin_dir" "name")
 
-    # Update all if no name specified
-    if [[ -z "$name" ]]; then
-        echo "Updating all plugins..."
-        while IFS= read -r plugin_dir; do
-            [[ -z "$plugin_dir" ]] && continue
-            if [[ -d "$plugin_dir/.git" ]]; then
-                echo "Updating: $(dc_plugin_info "$plugin_dir" "name")"
-                (cd "$plugin_dir" && git pull --ff-only 2>/dev/null) || echo "  Failed to update"
-            fi
-        done < <(dc_discover_plugins)
-        return 0
+    if [[ -z "$name" || -z "${DCX_PLUGIN_REGISTRY[$name]:-}" ]]; then
+        echo "Not a registered plugin: ${name:-$plugin_dir}. Remove it and install org/repo@COMMIT." >&2
+        return 1
+    fi
+    if [[ ! -d "$plugin_dir/.git" ]]; then
+        echo "Plugin was not installed from git: $name. Remove it and install it again." >&2
+        return 1
     fi
 
-    # Update specific plugin
-    local plugin_dir
-    plugin_dir=$(_dc_find_plugin_by_name "$name") || { echo "Plugin not found: $name"; return 1; }
-    [[ -d "$plugin_dir/.git" ]] || { echo "Plugin was not installed from git: $name"; return 1; }
-
     echo "Updating: $name"
-    (cd "$plugin_dir" && git pull --ff-only)
+    read -r repo commit <<< "${DCX_PLUGIN_REGISTRY[$name]}"
+    _dc_checkout_plugin "$plugin_dir" "$repo" "$commit"
+}
+
+dc_plugin_update() {
+    local name="${1:-}" plugin_dir
+
+    if [[ -n "$name" ]]; then
+        plugin_dir=$(_dc_find_plugin_by_name "$name") || { echo "Plugin not found: $name"; return 1; }
+        _dc_update_plugin_dir "$plugin_dir"
+        return
+    fi
+
+    # Update all if no name specified
+    local failed=0
+    echo "Updating all plugins..."
+    while IFS= read -r plugin_dir; do
+        [[ -z "$plugin_dir" ]] && continue
+        _dc_update_plugin_dir "$plugin_dir" || failed=1
+    done < <(dc_discover_plugins)
+    return "$failed"
 }
 
 #===============================================================================
@@ -528,14 +528,13 @@ Commands:
   help               Show this help
 
 Install plugin names:
-  oracle             Short name → datacosmos-br/dcx-oracle
-  org/repo           Full GitHub repo path
-  oracle,monitor     Comma-separated list
+  oracle             Registered plugin, at its reviewed commit
+  org/repo@COMMIT    Any GitHub repo, at a full commit hash
+  NAME,NAME          Comma-separated list
 
 Examples:
   dcx plugin list
   dcx plugin install oracle
-  dcx plugin install oracle monitor backup
   dcx plugin install datacosmos-br/dcx-oracle
   dcx plugin remove oracle
   dcx plugin update

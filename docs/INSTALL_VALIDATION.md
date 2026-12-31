@@ -37,8 +37,8 @@ dcx test
 # Option A: Via dcx plugin manager
 dcx plugin install oracle
 
-# Option B: Direct install from GitHub
-curl -fsSL https://raw.githubusercontent.com/datacosmos-br/dcx-oracle/main/install.sh | bash
+# Option B: Together with dcx
+curl -fsSL https://raw.githubusercontent.com/datacosmos-br/dcx/main/install.sh | bash -s -- --plugin oracle
 
 # Option C: Clone and install manually
 git clone https://github.com/datacosmos-br/dcx-oracle.git
@@ -229,7 +229,8 @@ ls -la ~/.config/dcx/plugins/
 ls -la ~/.local/share/dcx/plugins/
 
 # Reinstall plugin
-dcx plugin install oracle --force
+dcx plugin remove oracle
+dcx plugin install oracle
 ```
 
 ### Oracle validation fails

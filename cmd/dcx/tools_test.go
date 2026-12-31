@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -62,17 +63,24 @@ func zipped(t *testing.T, name string, content io.Reader, size int64) []byte {
 // it. It returns the path the tool installs to.
 func installHome(t *testing.T, archive []byte, checksum string) string {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return installHomeFrom(t, detectPlatform(), checksum, func(w http.ResponseWriter, _ *http.Request) {
 		w.Write(archive)
-	}))
+	})
+}
+
+// installHomeFrom is installHome for a given platform and download handler.
+func installHomeFrom(t *testing.T, platform, checksum string, handler http.HandlerFunc) string {
+	t.Helper()
+	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
 	home := t.TempDir()
 	t.Setenv("DCX_HOME", home)
 	check(t, os.Mkdir(filepath.Join(home, "etc"), 0o755))
-	platform := detectPlatform()
 	config := fmt.Sprintf(`settings:
   verify_checksum: true
+  retry_count: 2
+  timeout: 1
 tools:
   demo:
     version: "1.0.0"
@@ -143,5 +151,60 @@ func TestExtractRejectsOversizedBinary(t *testing.T) {
 				t.Errorf("temporary files left behind: %v", entries)
 			}
 		})
+	}
+}
+
+func TestToolsFetchVerifiesOtherPlatforms(t *testing.T) {
+	const platform = "windows-amd64"
+	archive := tarGz(t, "demo.exe", strings.NewReader("tool"), 4)
+	sum := sha256.Sum256(archive)
+
+	for name, tc := range map[string]struct {
+		platform, checksum, wantErr string
+	}{
+		"match":       {platform, hex.EncodeToString(sum[:]), ""},
+		"mismatch":    {platform, strings.Repeat("0", 64), "checksum mismatch"},
+		"no releases": {"plan9-386", hex.EncodeToString(sum[:]), "no tools"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			installHomeFrom(t, platform, tc.checksum, func(w http.ResponseWriter, _ *http.Request) {
+				w.Write(archive)
+			})
+			dir := filepath.Join(t.TempDir(), "out")
+			err := toolsFetch(tc.platform, dir, nil)
+			entries, _ := os.ReadDir(dir)
+			if tc.wantErr == "" {
+				check(t, err)
+				if len(entries) != 1 || entries[0].Name() != "demo.exe" {
+					t.Fatalf("got %v, want only demo.exe", entries)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("got error %v, want %q", err, tc.wantErr)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("files left behind: %v", entries)
+			}
+		})
+	}
+}
+
+func TestDownloadUsesRetryCountAndTimeout(t *testing.T) {
+	archive := tarGz(t, "demo", strings.NewReader("tool"), 4)
+	sum := sha256.Sum256(archive)
+
+	var requests atomic.Int32
+	installHomeFrom(t, detectPlatform(), hex.EncodeToString(sum[:]), func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		w.Write(archive)
+	})
+
+	check(t, toolsInstall("demo", false))
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("got %d requests, want 2", got)
 	}
 }

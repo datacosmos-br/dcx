@@ -88,6 +88,41 @@ test_maybe_check_update() {
     DCX_HOME="$old_dc_home"
 }
 
+# Install a release built from the working tree; $1 is its published checksum.
+install_release() (
+    published="$1"
+    dc_download_file() {
+        case "$1" in
+            *.sha256) [[ -n "$published" ]] && echo "$published" > "$2" ;;
+            *) cp "$TMP_DIR/release.tar.gz" "$2" ;;
+        esac
+    }
+    curl() { return 1; }
+    set +e
+    DCX_HOME="$TMP_DIR/installed" _dc_perform_update 9.9.9
+)
+
+test_release_checksum() {
+    test_setup
+    mkdir -p "$TMP_DIR/dcx-9.9.9"/{lib,etc}
+    echo "9.9.9" > "$TMP_DIR/dcx-9.9.9/VERSION"
+    tar -czf "$TMP_DIR/release.tar.gz" -C "$TMP_DIR" dcx-9.9.9
+    local sum
+    sum=$(openssl dgst -sha256 -r "$TMP_DIR/release.tar.gz" | cut -d' ' -f1)
+
+    run_test "release without a published checksum is refused" "! install_release ''"
+    run_test "release with another checksum is refused" \
+        "! install_release '$(printf '0%.0s' {1..64})  dcx-9.9.9.tar.gz'"
+    run_test "checksum of another file is refused" "! install_release '$sum  other.tar.gz'"
+    run_test "nothing is installed" "[[ ! -e '$TMP_DIR/installed' ]]"
+    run_test "verified release installs" "install_release '$sum  dcx-9.9.9.tar.gz'"
+    run_test "its files are in place" "[[ -f '$TMP_DIR/installed/VERSION' ]]"
+
+    echo file > "$TMP_DIR/blocked"
+    run_test "failed copy is reported" "! dc_copy_install_files '$TMP_DIR/dcx-9.9.9' '$TMP_DIR/blocked'"
+    run_test "incomplete release is refused" "! dc_copy_install_files '$TMP_DIR' '$TMP_DIR/partial'"
+}
+
 test_network() {
     echo ""
     echo "Network tests (may be skipped if offline):"
@@ -119,6 +154,7 @@ describe "Platform Detection" test_platform_detection
 describe "Version Functions" test_version_functions
 describe "Check Binaries" test_check_binaries
 describe "Maybe Check Update" test_maybe_check_update
+describe "Release Checksum" test_release_checksum
 describe "Network Tests" test_network
 
 test_summary

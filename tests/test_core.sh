@@ -36,6 +36,12 @@ test_initialization() {
     run_test "dc_require idempotent" "dc_require && dc_require"
 }
 
+test_retry() {
+    local output
+    output=$(bash -c 'set -e; source "$1/core.sh"; attempt() { echo try >&2; false; }; core_retry 2 0 attempt' _ "$LIB_DIR" 2>&1) || true
+    run_test "core_retry makes every attempt under set -e" "[[ \"\$output\" == *try*try*'failed after 2 attempts' ]]"
+}
+
 #-------------------------------------------------------------------------------
 # Run Tests
 #-------------------------------------------------------------------------------
@@ -44,5 +50,6 @@ describe "Module Loading" test_module_loading
 describe "Version Constants" test_version_constants
 describe "Core Functions" test_core_functions
 describe "Initialization" test_initialization
+describe "Retry" test_retry
 
 test_summary

@@ -529,37 +529,54 @@ EOF
 # PLUGIN INSTALLATION
 #===============================================================================
 
-# Installable plugins: repository, reviewed commit and SHA-256 of its install.sh
-declare -A PLUGIN_INSTALLERS=(
-    ["oracle"]="datacosmos-br/dcx-oracle ce1986e5cb0c205e3023dc50dbb726e6a1c40003 a734201245c95e493bd2fc7aa24d2ed89ba58e7a9f1356678d3f613753c958ec"
+# Installable plugins: repository and reviewed commit (same list in lib/plugin.sh)
+declare -A PLUGIN_REGISTRY=(
+    ["oracle"]="datacosmos-br/dcx-oracle ce1986e5cb0c205e3023dc50dbb726e6a1c40003"
 )
 
 _install_plugin() {
     local plugin_name="$1"
-    local plugin_source="${PLUGIN_INSTALLERS[$plugin_name]:-}"
+    local plugin_source="${PLUGIN_REGISTRY[$plugin_name]:-}"
 
     if [[ -z "$plugin_source" ]]; then
-        _warn "Unknown plugin '${plugin_name}'. Available: ${!PLUGIN_INSTALLERS[*]}"
+        _warn "Unknown plugin '${plugin_name}'. Available: ${!PLUGIN_REGISTRY[*]}"
         return 1
     fi
 
-    local repo commit checksum installer status=0
-    read -r repo commit checksum <<< "$plugin_source"
-    installer=$(mktemp)
+    local repo commit
+    read -r repo commit <<< "$plugin_source"
+    local dest="${XDG_CONFIG_HOME:-$HOME/.config}/dcx/plugins/${plugin_name}"
+
+    if ! _command_exists git; then
+        _warn "git not found. Install it to install plugins."
+        return 1
+    fi
+
+    # Older versions installed to dcx-<name>
+    [[ -e "${dest%/*}/dcx-${plugin_name}" ]] && dest="${dest%/*}/dcx-${plugin_name}"
+    if [[ -e "$dest" ]]; then
+        if [[ -d "$dest/.git" && "$(git -C "$dest" rev-parse HEAD)" == "$commit" &&
+            -z "$(git -C "$dest" status --porcelain)" ]]; then
+            _log "Plugin '${plugin_name}' already installed"
+            return 0
+        fi
+        _warn "${dest} is not plugin '${plugin_name}' at its registered commit. Remove it and install again."
+        return 1
+    fi
 
     _step "Installing plugin: ${plugin_name}..."
 
-    if _download "https://raw.githubusercontent.com/${repo}/${commit}/install.sh" "$installer" &&
-        _verify_checksum "$installer" "$checksum" &&
-        bash "$installer" --skip-dcx; then
+    # Git checks what it downloads against the commit hash
+    if git init --quiet "$dest" &&
+        git -C "$dest" remote add origin "https://github.com/${repo}.git" &&
+        git -C "$dest" fetch --quiet --depth 1 origin "$commit" &&
+        git -C "$dest" checkout --quiet --detach "$commit"; then
         _log "Plugin '${plugin_name}' installed"
     else
+        rm -rf "$dest"
         _warn "Failed to install plugin '${plugin_name}' from ${repo}"
-        status=1
+        return 1
     fi
-
-    rm -f "$installer"
-    return "$status"
 }
 
 _install_plugins() {
@@ -582,12 +599,13 @@ _install_plugins() {
         plugin="${plugin%"${plugin##*[![:space:]]}"}"
 
         if [[ -n "$plugin" ]]; then
-            _install_plugin "$plugin" || ((failed++))
+            _install_plugin "$plugin" || ((++failed))
         fi
     done
 
     if [[ $failed -gt 0 ]]; then
         _warn "$failed plugin(s) failed to install"
+        return 1
     fi
 }
 

@@ -118,11 +118,11 @@ _dc_perform_update() {
         local backup_dir
         backup_dir="${dc_home}.backup.$(date +%Y%m%d%H%M%S)"
         echo "Backing up to: $backup_dir"
-        cp -r "$dc_home" "$backup_dir"
+        cp -R "$dc_home" "$backup_dir"
     fi
 
     # Use shared installation function
-    dc_install_version "$version" "$dc_home"
+    dc_install_version "$version" "$dc_home" || return 1
 
     echo ""
     echo "Successfully updated to v${version}!"
@@ -154,7 +154,7 @@ dc_check_binaries() {
     done
 
     # Check Rust tools
-    for tool in rg fd sd; do
+    for tool in rg fd sd sg; do
         if [[ -x "$dc_home/bin/${tool}-${platform}" ]] || [[ -x "$dc_home/bin/$tool" ]]; then
             present+=("$tool")
         else

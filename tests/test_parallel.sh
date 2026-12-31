@@ -71,6 +71,10 @@ test_parallel_run() {
 
     run_test "parallel_run failure" "! parallel_run 2 'true' 'false' 'true'"
     run_test "parallel_run success" "parallel_run 2 'true' 'true' 'true'"
+
+    rm -f "${TMP_DIR}/output.txt"
+    bash -c 'set -e; source "$1/parallel.sh"; parallel_run 1 false "echo ran >> \"$2\""' _ "$LIB_DIR" "${TMP_DIR}/output.txt" || true
+    run_test "parallel_run goes on after a failure under set -e" "[[ -s '${TMP_DIR}/output.txt' ]]"
 }
 
 test_parallel_map() {

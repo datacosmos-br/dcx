@@ -271,7 +271,7 @@ core_retry() {
         if "$@"; then
             return 0
         fi
-        ((attempt++))
+        ((++attempt))
         if (( attempt < max_retries )); then
             echo "WARN: Attempt $attempt failed, retrying in ${delay}s..." >&2
             sleep "$delay"

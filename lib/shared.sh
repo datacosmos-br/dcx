@@ -45,18 +45,18 @@ dc_copy_install_files() {
     local install_dir="$2"
 
     # Ensure directories exist
-    mkdir -p "$install_dir"/{bin,lib,etc}
+    mkdir -p "$install_dir"/{bin,lib,etc} || return 1
 
     # Copy core files
-    cp -r "${source_dir}/lib/"* "$install_dir/lib/" 2>/dev/null || true
-    cp -r "${source_dir}/etc/"* "$install_dir/etc/" 2>/dev/null || true
-    [[ -d "${source_dir}/bin/completions" ]] && cp -r "${source_dir}/bin/completions" "$install_dir/bin/" 2>/dev/null || true
-    [[ -f "${source_dir}/bin/dcx" ]] && cp "${source_dir}/bin/dcx" "$install_dir/bin/" 2>/dev/null || true
-    cp "${source_dir}/VERSION" "$install_dir/" 2>/dev/null || true
+    cp -Rf "${source_dir}"/{lib,etc,VERSION} "$install_dir/" || return 1
+    if [[ -d "${source_dir}/bin/completions" ]]; then
+        cp -Rf "${source_dir}/bin/completions" "$install_dir/bin/" || return 1
+    fi
 
-    # Copy Go binaries (dcx-linux-amd64, dcx-darwin-arm64, etc.)
-    for binary in "${source_dir}"/bin/dcx-*; do
-        [[ -f "$binary" ]] && cp "$binary" "$install_dir/bin/" 2>/dev/null || true
+    # Copy the wrapper and Go binaries (dcx-linux-amd64, dcx-darwin-arm64, etc.)
+    for binary in "${source_dir}"/bin/dcx "${source_dir}"/bin/dcx-*; do
+        [[ -f "$binary" ]] || continue
+        cp -f "$binary" "$install_dir/bin/" || return 1
     done
 }
 
@@ -68,17 +68,9 @@ dc_setup_binary_symlinks() {
     local install_dir="$1"
     local platform="${2:-$DCX_PLATFORM}"
 
-    # Go tools
-    for tool in gum yq; do
+    for tool in gum yq rg fd sd sg; do
         if [[ -f "$install_dir/bin/${tool}-${platform}" ]]; then
-            ln -sf "${tool}-${platform}" "$install_dir/bin/${tool}"
-        fi
-    done
-
-    # Rust tools (optional)
-    for tool in rg fd sd; do
-        if [[ -f "$install_dir/bin/${tool}-${platform}" ]]; then
-            ln -sf "${tool}-${platform}" "$install_dir/bin/${tool}"
+            ln -sf "${tool}-${platform}" "$install_dir/bin/${tool}" || return 1
         fi
     done
 }
@@ -97,6 +89,23 @@ dc_download_file() {
         wget -q "$url" -O "$output"
     else
         dc_error "Neither curl nor wget found"
+    fi
+}
+
+# Verify a downloaded file against the <file>.sha256 published next to it
+dc_verify_checksum() {
+    local dir="$1"
+    local name="$2"
+    local expected
+    expected=$(awk -v name="$name" '$2 == name || $2 == "*" name { print $1 }' "$dir/${name}.sha256")
+    [[ -n "$expected" ]] || return 1
+
+    if command -v sha256sum &>/dev/null; then
+        (cd "$dir" && echo "$expected  $name" | sha256sum -c >/dev/null)
+    elif command -v shasum &>/dev/null; then
+        (cd "$dir" && echo "$expected  $name" | shasum -a 256 -c >/dev/null)
+    else
+        dc_error "Neither sha256sum nor shasum found"
     fi
 }
 
@@ -120,14 +129,14 @@ dc_install_local() {
     dc_log "Installing ${DCX_PROJECT_NAME} v${DCX_VERSION} from local source..."
 
     # Create directories
-    dc_create_install_dirs "$install_dir"
-    mkdir -p "${prefix}/bin"
+    dc_create_install_dirs "$install_dir" || return 1
+    mkdir -p "${prefix}/bin" || return 1
 
     # Copy files
-    dc_copy_install_files "$source_dir" "$install_dir"
+    dc_copy_install_files "$source_dir" "$install_dir" || return 1
 
     # Setup binary symlinks
-    dc_setup_binary_symlinks "$install_dir"
+    dc_setup_binary_symlinks "$install_dir" || return 1
 
     # Copy dcx wrapper to prefix/bin (only this is exposed to PATH)
     # The wrapper auto-detects DCX_HOME and finds binaries in share/dcx/bin/
@@ -152,7 +161,8 @@ dc_install_version() {
     # Create temp directory
     local tmp_dir
     tmp_dir=$(mktemp -d)
-    trap 'rm -rf "$tmp_dir"' EXIT
+    # shellcheck disable=SC2064  # tmp_dir is gone when the trap runs
+    trap "rm -rf ${tmp_dir@Q}" EXIT
 
     # Determine download URLs
     local name="${DCX_PROJECT_NAME}"
@@ -179,10 +189,18 @@ dc_install_version() {
     fi
 
     dc_log "Downloading ${download_name}..."
-    dc_download_file "$download_url" "$tmp_dir/$download_name"
+    if ! dc_download_file "$download_url" "$tmp_dir/$download_name" ||
+        ! dc_download_file "${download_url}.sha256" "$tmp_dir/${download_name}.sha256"; then
+        dc_warn "Could not download ${download_name} and its checksum"
+        return 1
+    fi
+    if ! dc_verify_checksum "$tmp_dir" "$download_name"; then
+        dc_warn "Checksum verification failed for ${download_name}"
+        return 1
+    fi
 
     dc_log "Extracting..."
-    dc_extract_tarball "$tmp_dir/$download_name" "$tmp_dir"
+    dc_extract_tarball "$tmp_dir/$download_name" "$tmp_dir" || return 1
 
     # Find extracted directory
     local extracted_dir
@@ -191,9 +209,12 @@ dc_install_version() {
 
     # Install to target directory
     dc_log "Installing to ${target_dir}..."
-    dc_create_install_dirs "$target_dir"
-    dc_copy_install_files "$extracted_dir" "$target_dir"
-    dc_setup_binary_symlinks "$target_dir"
+    if ! dc_create_install_dirs "$target_dir" ||
+        ! dc_copy_install_files "$extracted_dir" "$target_dir" ||
+        ! dc_setup_binary_symlinks "$target_dir"; then
+        dc_warn "Could not install to ${target_dir}"
+        return 1
+    fi
 
     dc_log "Installation complete: ${target_dir}"
 }

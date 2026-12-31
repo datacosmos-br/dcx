@@ -3,14 +3,7 @@
 # create-platform-release.sh - Professional Platform Release Builder
 #===============================================================================
 # Creates platform-specific release packages with bundled tools.
-# Reads tool definitions from etc/tools.yaml (single source of truth).
-#
-# Features:
-# - Reads from centralized tools.yaml configuration
-# - Automatic retries on download failure
-# - Safe file operations (atomic writes, proper cleanup)
-# - Comprehensive error handling
-# - Progress reporting
+# The tools of etc/tools.yaml are downloaded and verified by 'dcx tools fetch'.
 #
 # Usage:
 #   ./scripts/create-platform-release.sh <platform> <version> <output-dir>
@@ -28,10 +21,6 @@ readonly PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 readonly PROJECT_NAME="DCX"
 readonly TOOLS_YAML="${PROJECT_ROOT}/etc/tools.yaml"
 readonly SUPPORTED_PLATFORMS="linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64"
-
-# Settings
-readonly RETRY_COUNT=3
-readonly TIMEOUT=120
 
 #===============================================================================
 # COLORS
@@ -54,7 +43,6 @@ fi
 #===============================================================================
 _log()     { echo -e "${GREEN}[✓]${NC} $*"; }
 _info()    { echo -e "${BLUE}[i]${NC} $*"; }
-_warn()    { echo -e "${YELLOW}[!]${NC} $*" >&2; }
 _error()   { echo -e "${RED}[✗]${NC} $*" >&2; }
 _fatal()   { _error "$*"; exit 1; }
 _step()    { echo -e "${CYAN}[→]${NC} $*"; }
@@ -66,199 +54,6 @@ _header() {
     echo -e "${BOLD}  Creating Release: ${platform}${NC}"
     echo -e "${BOLD}${CYAN}══════════════════════════════════════════════════════════════${NC}"
     echo ""
-}
-
-#===============================================================================
-# YAML PARSING (using yq if available, fallback to grep/sed)
-#===============================================================================
-_yaml_get() {
-    local file="$1"
-    local path="$2"
-
-    if command -v yq &>/dev/null; then
-        yq -r "$path // empty" "$file" 2>/dev/null
-    elif [[ -x "${PROJECT_ROOT}/bin/yq" ]]; then
-        "${PROJECT_ROOT}/bin/yq" -r "$path // empty" "$file" 2>/dev/null
-    else
-        # Fallback: simple grep (limited functionality)
-        _warn "yq not found, using limited YAML parsing"
-        return 1
-    fi
-}
-
-_get_tool_list() {
-    _yaml_get "$TOOLS_YAML" '.tools | keys | .[]' | tr '\n' ' '
-}
-
-_get_tool_version() {
-    local tool="$1"
-    _yaml_get "$TOOLS_YAML" ".tools.${tool}.version"
-}
-
-_get_tool_url() {
-    local tool="$1"
-    local platform="$2"
-    local version
-    version=$(_get_tool_version "$tool")
-
-    local url
-    url=$(_yaml_get "$TOOLS_YAML" ".tools.${tool}.urls.\"${platform}\"")
-
-    # Replace {version} placeholder
-    echo "${url//\{version\}/$version}"
-}
-
-_get_tool_binary() {
-    local tool="$1"
-    _yaml_get "$TOOLS_YAML" ".tools.${tool}.binary"
-}
-
-_get_tool_archive_binary() {
-    local tool="$1"
-    local platform="$2"
-
-    # First try platform-specific archive_binary
-    local archive_bin
-    archive_bin=$(_yaml_get "$TOOLS_YAML" ".tools.${tool}.archive_binary.\"${platform}\"")
-
-    if [[ -n "$archive_bin" && "$archive_bin" != "null" ]]; then
-        echo "$archive_bin"
-    else
-        # Fallback to binary name
-        _get_tool_binary "$tool"
-    fi
-}
-
-_get_tool_extract() {
-    local tool="$1"
-    _yaml_get "$TOOLS_YAML" ".tools.${tool}.extract"
-}
-
-#===============================================================================
-# DOWNLOAD FUNCTIONS
-#===============================================================================
-_download() {
-    local url="$1"
-    local output="$2"
-    local attempt=1
-
-    while [[ $attempt -le $RETRY_COUNT ]]; do
-        if command -v curl &>/dev/null; then
-            if curl -fsSL --connect-timeout 10 --max-time "$TIMEOUT" "$url" -o "$output" 2>/dev/null; then
-                return 0
-            fi
-        elif command -v wget &>/dev/null; then
-            if wget -q --timeout=10 "$url" -O "$output" 2>/dev/null; then
-                return 0
-            fi
-        else
-            _fatal "Neither curl nor wget found"
-        fi
-
-        if [[ $attempt -lt $RETRY_COUNT ]]; then
-            _warn "  Retry $attempt/$RETRY_COUNT..."
-            sleep 2
-        fi
-        ((attempt++))
-    done
-
-    return 1
-}
-
-#===============================================================================
-# TOOL INSTALLATION
-#===============================================================================
-_install_tool() {
-    local tool="$1"
-    local platform="$2"
-    local dest_dir="$3"
-    local staging_dir="$4"
-
-    local url
-    url=$(_get_tool_url "$tool" "$platform")
-
-    if [[ -z "$url" || "$url" == "null" ]]; then
-        _warn "  ${tool}: No release for ${platform} (skipped)"
-        return 1
-    fi
-
-    local version
-    version=$(_get_tool_version "$tool")
-
-    _step "  ${BOLD}${tool}${NC} v${version}"
-
-    local archive_file="${staging_dir}/${tool}-archive"
-    local extract_dir="${staging_dir}/${tool}-extract"
-
-    # Download
-    if ! _download "$url" "$archive_file"; then
-        _error "  ${tool}: Download failed"
-        return 1
-    fi
-
-    # Get binary names
-    local binary_name
-    binary_name=$(_get_tool_binary "$tool")
-    [[ "$platform" == windows-* ]] && binary_name="${binary_name}.exe"
-
-    local archive_binary
-    archive_binary=$(_get_tool_archive_binary "$tool" "$platform")
-
-    local dest_path="${dest_dir}/${binary_name}"
-    local extract_type
-    extract_type=$(_get_tool_extract "$tool")
-
-    # Extract
-    mkdir -p "$extract_dir"
-
-    if [[ "$url" == *.zip ]] || [[ "$extract_type" == "zip" ]]; then
-        unzip -q -o "$archive_file" -d "$extract_dir" 2>/dev/null || {
-            _error "  ${tool}: Extract failed"
-            return 1
-        }
-    else
-        tar -xzf "$archive_file" -C "$extract_dir" 2>/dev/null || {
-            _error "  ${tool}: Extract failed"
-            return 1
-        }
-    fi
-
-    # Find binary in extracted files
-    local found_binary=""
-
-    # Try exact match first
-    found_binary=$(find "$extract_dir" -type f -name "$archive_binary" 2>/dev/null | head -1)
-
-    # Try with wildcards if not found
-    if [[ -z "$found_binary" ]]; then
-        found_binary=$(find "$extract_dir" -type f -name "${archive_binary}*" ! -name "*.md" ! -name "*.txt" 2>/dev/null | head -1)
-    fi
-
-    # Try simple tool name
-    if [[ -z "$found_binary" ]]; then
-        found_binary=$(find "$extract_dir" -type f -name "$binary_name" 2>/dev/null | head -1)
-    fi
-
-    if [[ -z "$found_binary" ]]; then
-        _error "  ${tool}: Binary not found in archive"
-        # Cleanup
-        rm -rf "$extract_dir" "$archive_file" 2>/dev/null || true
-        return 1
-    fi
-
-    # ATOMIC WRITE: Remove existing then copy (avoids "text file busy" errors)
-    if [[ -f "$dest_path" ]]; then
-        rm -f "$dest_path" 2>/dev/null || true
-    fi
-
-    cp "$found_binary" "$dest_path"
-    chmod +x "$dest_path"
-
-    # Cleanup
-    rm -rf "$extract_dir" "$archive_file" 2>/dev/null || true
-
-    _log "  ${tool}: OK"
-    return 0
 }
 
 #===============================================================================
@@ -330,25 +125,8 @@ _create_release() {
     _step "Downloading tools from official sources..."
     echo ""
 
-    local tools
-    tools=$(_get_tool_list)
-    local failed_tools=()
-    local success_count=0
-
-    for tool in $tools; do
-        if _install_tool "$tool" "$platform" "${package_dir}/bin" "$staging_dir"; then
-            success_count=$((success_count + 1))
-        else
-            failed_tools+=("$tool")
-        fi
-    done
-
-    echo ""
-    _info "Tools installed: ${success_count}/$(echo $tools | wc -w)"
-
-    if [[ ${#failed_tools[@]} -gt 0 ]]; then
-        _warn "Failed: ${failed_tools[*]}"
-    fi
+    (cd "$PROJECT_ROOT" && DCX_HOME="$PROJECT_ROOT" go run ./cmd/dcx tools fetch "$platform" "${package_dir}/bin") ||
+        _fatal "Tools for ${platform} are incomplete"
 
     # Show package contents
     echo ""
@@ -428,8 +206,8 @@ ${BOLD}EXAMPLES:${NC}
 ${BOLD}REQUIREMENTS:${NC}
     - Go binaries must be compiled first (make build-all)
     - etc/tools.yaml must exist
-    - curl or wget for downloads
-    - tar, zip, unzip for archives
+    - go to run 'dcx tools fetch'
+    - tar, zip for archives
 EOF
         exit 0
     fi

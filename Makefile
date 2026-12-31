@@ -296,7 +296,7 @@ release-platforms: validate build-all ## Gera releases para todas plataformas
 	@mkdir -p $(RELEASE_DIR)
 	@for platform in $(PLATFORMS); do \
 		echo ""; \
-		./scripts/create-platform-release.sh "$$platform" "$(VERSION)" "$(RELEASE_DIR)"; \
+		./scripts/create-platform-release.sh "$$platform" "$(VERSION)" "$(RELEASE_DIR)" || exit 1; \
 	done
 	@echo ""
 	$(OK) "Releases criados para todas plataformas"
@@ -415,7 +415,7 @@ install: ## Instala versão de desenvolvimento em ~/.local
 	@cp -r etc/* $(INSTALL_DIR)/etc/ 2>/dev/null || true
 	@cp VERSION $(INSTALL_DIR)/ 2>/dev/null || true
 	@# Copia binários (se existirem)
-	@for tool in gum yq rg fd sd; do \
+	@for tool in gum yq rg fd sd sg; do \
 		if [ -f "$(BIN_DIR)/$${tool}-$(PLATFORM)" ]; then \
 			cp "$(BIN_DIR)/$${tool}-$(PLATFORM)" "$(INSTALL_DIR)/bin/"; \
 			ln -sf "$${tool}-$(PLATFORM)" "$(INSTALL_DIR)/bin/$${tool}"; \

@@ -59,7 +59,8 @@ cleanup_test_plugin() {
     [[ -n "$TEST_PLUGIN_DIR" && -d "$TEST_PLUGIN_DIR" ]] && rm -rf "$TEST_PLUGIN_DIR"
 }
 
-trap cleanup_test_plugin EXIT
+test_setup
+trap 'cleanup_test_plugin; rm -rf "$TMP_DIR"' EXIT
 
 # Source plugin.sh (core.sh is auto-sourced by test_helpers.sh)
 source "${LIB_DIR}/plugin.sh"
@@ -189,6 +190,39 @@ test_plugin_install_remove() {
     run_test "dc_plugin_update runs" "dc_plugin_update >/dev/null 2>&1 || true"
 }
 
+test_plugin_commit() {
+    setup_plugin_repo
+
+    run_test "unregistered name is refused" "! dc_plugin_install demo"
+    run_test "repository without a commit is refused" "! dc_plugin_install org/dcx-demo"
+    run_test "abbreviated commit is refused" "! dc_plugin_install org/dcx-demo@${DEMO_COMMIT:0:12}"
+    run_test "commit that is not in the repository is refused" \
+        "! dc_plugin_install org/dcx-demo@$(printf '0%.0s' {1..40})"
+    run_test "nothing is installed" "[[ ! -e '$DEMO_DIR' ]]"
+
+    run_test "repository at a commit installs" "dc_plugin_install org/dcx-demo@$DEMO_COMMIT"
+    run_test "the plugin is at that commit" "[[ \$(git -C '$DEMO_DIR' rev-parse HEAD) == $DEMO_COMMIT ]]"
+
+    run_test "update refuses an unregistered plugin" "! _dc_update_plugin_dir '$DEMO_DIR'"
+    run_test "update moves to the registered commit" \
+        "[[ \$(updated_commit) == $DEMO_NEXT ]]"
+    git -C "$DEMO_DIR" remote set-url origin https://github.com/other/dcx-demo.git
+    run_test "update refuses a plugin from another repository" "[[ -z \$(updated_commit) ]]"
+
+    mv "$DEMO_DIR" "${DEMO_DIR%/*}/dcx-demo"
+    dc_init_plugin_dirs
+    run_test "a plugin at its old path counts as installed" \
+        "! dc_plugin_install org/dcx-demo@$DEMO_COMMIT && [[ ! -e '$DEMO_DIR' ]]"
+}
+
+# Update the demo plugin with a registry that has it at DEMO_NEXT.
+updated_commit() {
+    sed "s|\[\"oracle\"\]=.*|[demo]=\"org/dcx-demo $DEMO_NEXT\"|" "$LIB_DIR/plugin.sh" > "$TMP_DIR/plugin.sh"
+    # shellcheck disable=SC2016
+    bash -c 'source "$1"; _dc_update_plugin_dir "$2" >/dev/null && git -C "$2" rev-parse HEAD' _ \
+        "$TMP_DIR/plugin.sh" "$DEMO_DIR"
+}
+
 test_load_all_plugins() {
     unset "_DCX_LOADED_PLUGINS[test-plugin]" 2>/dev/null || true
     unset "_DCX_LOADED_PLUGINS[another-plugin]" 2>/dev/null || true
@@ -215,5 +249,6 @@ describe "Plugin List" test_plugin_list
 describe "Plugin Commands" test_plugin_cmd
 describe "Plugin Install/Remove" test_plugin_install_remove
 describe "Load All Plugins" test_load_all_plugins
+describe "Plugin Commit" test_plugin_commit
 
 test_summary

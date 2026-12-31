@@ -166,6 +166,26 @@ test_setup() {
     trap 'rm -rf "$TMP_DIR"' EXIT
 }
 
+# Serve $TMP_DIR/github as https://github.com/ for git, with one plugin
+# repository, org/dcx-demo. Its commits are in DEMO_COMMIT and DEMO_NEXT.
+setup_plugin_repo() {
+    local repo="$TMP_DIR/github/org/dcx-demo.git"
+    export GIT_CONFIG_GLOBAL="$TMP_DIR/gitconfig"
+    export XDG_CONFIG_HOME="$TMP_DIR/config"
+    git config --file "$GIT_CONFIG_GLOBAL" "url.file://$TMP_DIR/github/.insteadOf" https://github.com/
+    git config --file "$GIT_CONFIG_GLOBAL" user.name test
+    git config --file "$GIT_CONFIG_GLOBAL" user.email test@localhost
+    git init --quiet "$repo"
+    echo "name: demo" > "$repo/plugin.yaml"
+    git -C "$repo" add plugin.yaml
+    git -C "$repo" commit --quiet -m one
+    DEMO_COMMIT=$(git -C "$repo" rev-parse HEAD)
+    git -C "$repo" commit --quiet --allow-empty -m two
+    DEMO_NEXT=$(git -C "$repo" rev-parse HEAD)
+    export DEMO_COMMIT DEMO_NEXT
+    DEMO_DIR="$XDG_CONFIG_HOME/dcx/plugins/demo"
+}
+
 # Assertions de arquivo
 assert_file() {
     local file="$1"

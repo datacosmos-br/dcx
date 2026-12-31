@@ -157,6 +157,7 @@ Seguindo o padrão **Zero Trust** e **12-Factor App**:
 ### 4.3 Contrato de Toolchain Hermético (`etc/tools.yaml`)
 O DCX garante que os nós de execução possuam ferramentas idênticas e auditadas:
 - Cada ferramenta declara seu repositório de download e **checksum SHA-256 estrito por plataforma**.
+- `dcx tools fetch` baixa e confere as ferramentas embutidas nos pacotes; plugins são fixados em um commit.
 - O extrator de arquivos implementa proteção contra **Zip Bomb** e **Tar Path Traversal** com teto de extração em bytes via `io.CopyN`.
 
 ---

@@ -174,8 +174,8 @@ _verify_checksum() {
     elif _command_exists shasum; then
         actual=$(shasum -a 256 "$file" | cut -d' ' -f1)
     else
-        _warn "No checksum tool found, skipping verification"
-        return 0
+        _error "No checksum tool found. Install sha256sum or shasum."
+        return 1
     fi
 
     [[ "$actual" == "$expected" ]]
@@ -286,21 +286,16 @@ _install_remote() {
         _fatal "Failed to download ${PROJECT_NAME}. Check your internet connection or try a specific version."
     fi
 
-    # Optional: verify checksum
+    # Verify checksum
     local checksum_url="${GITHUB_RELEASES}/v${version}/${tarball_name}.sha256"
     local checksum_file="${TMP_DIR}/${tarball_name}.sha256"
 
-    if _download "$checksum_url" "$checksum_file" 1 2>/dev/null; then
-        local expected_checksum
-        expected_checksum=$(cat "$checksum_file" | awk '{print $1}')
-
-        _step "Verifying checksum..."
-        if _verify_checksum "$tarball_path" "$expected_checksum"; then
-            _log "Checksum verified"
-        else
-            _fatal "Checksum verification failed! The download may be corrupted."
-        fi
-    fi
+    _step "Verifying checksum..."
+    _download "$checksum_url" "$checksum_file" || _fatal "No checksum published for ${tarball_name}"
+    local expected_checksum
+    expected_checksum=$(awk '{print $1}' "$checksum_file")
+    _verify_checksum "$tarball_path" "$expected_checksum" || _fatal "Checksum verification failed for ${tarball_name}"
+    _log "Checksum verified"
 
     # Extract
     _step "Extracting..."
@@ -505,7 +500,7 @@ ${BOLD}OPTIONS:${NC}
     -v, --version X.Y.Z   Install specific version (default: latest)
     -f, --force           Force reinstall even if already installed
     -l, --local           Install from local repository clone
-    --plugin NAMES        Install plugins (comma-separated: oracle,other)
+    --plugin NAMES        Install plugins (comma-separated: oracle)
     -u, --update          Self-update installer and run
     -h, --help            Show this help message
 
@@ -515,9 +510,6 @@ ${BOLD}EXAMPLES:${NC}
 
     # Install with oracle plugin
     ${DIM}curl -fsSL ... | bash -s -- --plugin oracle${NC}
-
-    # Install with multiple plugins
-    ${DIM}curl -fsSL ... | bash -s -- --plugin oracle,other${NC}
 
     # Install specific version
     ${DIM}curl -fsSL ... | bash -s -- --version 0.0.1${NC}
@@ -540,31 +532,37 @@ EOF
 # PLUGIN INSTALLATION
 #===============================================================================
 
-# Known plugin repositories
-declare -A PLUGIN_REPOS=(
-    ["oracle"]="datacosmos-br/dcx-oracle"
+# Installable plugins: repository, reviewed commit and SHA-256 of its install.sh
+declare -A PLUGIN_INSTALLERS=(
+    ["oracle"]="datacosmos-br/dcx-oracle ce1986e5cb0c205e3023dc50dbb726e6a1c40003 a734201245c95e493bd2fc7aa24d2ed89ba58e7a9f1356678d3f613753c958ec"
 )
 
 _install_plugin() {
     local plugin_name="$1"
-    local plugin_repo="${PLUGIN_REPOS[$plugin_name]:-}"
+    local plugin_source="${PLUGIN_INSTALLERS[$plugin_name]:-}"
 
-    if [[ -z "$plugin_repo" ]]; then
-        # Try default naming: datacosmos-br/dcx-{plugin}
-        plugin_repo="datacosmos-br/dcx-${plugin_name}"
+    if [[ -z "$plugin_source" ]]; then
+        _warn "Unknown plugin '${plugin_name}'. Available: ${!PLUGIN_INSTALLERS[*]}"
+        return 1
     fi
 
-    local plugin_install_url="https://raw.githubusercontent.com/${plugin_repo}/main/install.sh"
+    local repo commit checksum installer status=0
+    read -r repo commit checksum <<< "$plugin_source"
+    installer=$(mktemp)
 
     _step "Installing plugin: ${plugin_name}..."
 
-    if curl -fsSL "$plugin_install_url" 2>/dev/null | bash -s -- --skip-dcx; then
+    if _download "https://raw.githubusercontent.com/${repo}/${commit}/install.sh" "$installer" &&
+        _verify_checksum "$installer" "$checksum" &&
+        bash "$installer" --skip-dcx; then
         _log "Plugin '${plugin_name}' installed"
-        return 0
     else
-        _warn "Failed to install plugin '${plugin_name}' from ${plugin_repo}"
-        return 1
+        _warn "Failed to install plugin '${plugin_name}' from ${repo}"
+        status=1
     fi
+
+    rm -f "$installer"
+    return "$status"
 }
 
 _install_plugins() {
@@ -639,5 +637,7 @@ main() {
     fi
 }
 
-# Run main with all arguments
-main "$@"
+# Run unless sourced; BASH_SOURCE is empty under curl | bash
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+    main "$@"
+fi

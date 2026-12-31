@@ -1,0 +1,147 @@
+package main
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const oversized = 256<<20 + 1
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func tarGz(t *testing.T, name string, content io.Reader, size int64) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	check(t, tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o755, Size: size}))
+	_, err := io.CopyN(tw, content, size)
+	check(t, err)
+	check(t, tw.Close())
+	check(t, gz.Close())
+	return buf.Bytes()
+}
+
+func zipped(t *testing.T, name string, content io.Reader, size int64) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create(name)
+	check(t, err)
+	_, err = io.CopyN(w, content, size)
+	check(t, err)
+	check(t, zw.Close())
+	return buf.Bytes()
+}
+
+// installHome serves archive and writes a tools.yaml that expects checksum for
+// it. It returns the path the tool installs to.
+func installHome(t *testing.T, archive []byte, checksum string) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write(archive)
+	}))
+	t.Cleanup(server.Close)
+
+	home := t.TempDir()
+	t.Setenv("DCX_HOME", home)
+	check(t, os.Mkdir(filepath.Join(home, "etc"), 0o755))
+	platform := detectPlatform()
+	config := fmt.Sprintf(`settings:
+  verify_checksum: true
+tools:
+  demo:
+    version: "1.0.0"
+    extract: tar.gz
+    urls:
+      %s: "%s/demo.tar.gz"
+    sha256:
+      %s: "%s"
+`, platform, server.URL, platform, checksum)
+	check(t, os.WriteFile(filepath.Join(home, "etc", "tools.yaml"), []byte(config), 0o644))
+	return filepath.Join(home, "bin", "demo")
+}
+
+func TestToolsInstallVerifiesChecksum(t *testing.T) {
+	archive := tarGz(t, "demo", strings.NewReader("tool"), 4)
+	sum := sha256.Sum256(archive)
+
+	for name, tc := range map[string]struct {
+		checksum string
+		wantErr  string
+	}{
+		"match":    {hex.EncodeToString(sum[:]), ""},
+		"mismatch": {strings.Repeat("0", 64), "checksum mismatch"},
+		"missing":  {"", "no sha256"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dest := installHome(t, archive, tc.checksum)
+			err := toolsInstall("demo", false)
+			if tc.wantErr == "" {
+				check(t, err)
+				if !isExecutable(dest) {
+					t.Fatalf("%s is not executable", dest)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("got error %v, want %q", err, tc.wantErr)
+			}
+			if _, err := os.Stat(dest); !os.IsNotExist(err) {
+				t.Fatalf("%s was installed", dest)
+			}
+		})
+	}
+}
+
+func TestExtractRejectsOversizedBinary(t *testing.T) {
+	for name, tc := range map[string]struct {
+		archive []byte
+		extract func(archive, binaryName, dest string) error
+	}{
+		"tar.gz": {tarGz(t, "demo", zeros{}, oversized), extractFromTarGz},
+		"zip":    {zipped(t, "demo", zeros{}, oversized), extractFromZip},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			archive := filepath.Join(dir, "archive")
+			dest := filepath.Join(dir, "demo")
+			check(t, os.WriteFile(archive, tc.archive, 0o644))
+			check(t, os.WriteFile(dest, []byte("installed"), 0o755))
+
+			if err := tc.extract(archive, "demo", dest); err == nil {
+				t.Error("oversized binary was accepted")
+			}
+			if got, err := os.Stat(dest); err != nil || got.Size() != int64(len("installed")) {
+				t.Errorf("existing binary was not preserved: %v %v", got, err)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+				t.Errorf("temporary files left behind: %v", entries)
+			}
+		})
+	}
+}

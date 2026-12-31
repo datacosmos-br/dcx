@@ -149,6 +149,7 @@ syntax: ## Syntax check
 .PHONY: test
 test: ## Roda testes
 	$(INFO) "Rodando testes..."
+	@if [ -d cmd/dcx ]; then go test ./cmd/dcx; fi
 	@if [ -f tests/run_all_tests.sh ]; then \
 		chmod +x tests/run_all_tests.sh tests/test_*.sh 2>/dev/null || true; \
 		./tests/run_all_tests.sh < /dev/null; \
@@ -248,7 +249,7 @@ release: validate changelog ## Cria release tarball
 		lib/ etc/ plugins/ share/ tests/ bin/ \
 		VERSION README.md Makefile install.sh \
 		2>/dev/null
-	@cd $(RELEASE_DIR) && sha256sum $(NAME)-$(VERSION).tar.gz > $(NAME)-$(VERSION).sha256
+	@cd $(RELEASE_DIR) && sha256sum $(NAME)-$(VERSION).tar.gz > $(NAME)-$(VERSION).tar.gz.sha256
 	$(OK) "$(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz"
 	@ls -lh $(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz
 
@@ -272,7 +273,7 @@ publish: ## Publica no GitHub
 		--title "v$(VERSION)" \
 		--notes-file CHANGELOG.md \
 		$(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz \
-		$(RELEASE_DIR)/$(NAME)-$(VERSION).sha256
+		$(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz.sha256
 	$(OK) "Publicado: https://github.com/$(REPO)/releases/tag/v$(VERSION)"
 
 #-------------------------------------------------------------------------------
@@ -356,18 +357,18 @@ deploy: ## Commit, build, release e publish em um comando
 		lib/ etc/ plugins/ share/ tests/ bin/ \
 		VERSION README.md Makefile install.sh \
 		2>/dev/null
-	@cd $(RELEASE_DIR) && sha256sum $(NAME)-$(VERSION).tar.gz > $(NAME)-$(VERSION).sha256
+	@cd $(RELEASE_DIR) && sha256sum $(NAME)-$(VERSION).tar.gz > $(NAME)-$(VERSION).tar.gz.sha256
 	@# 6. Upload to GitHub Release (update if exists)
 	$(INFO) "Atualizando GitHub Release..."
 	@gh release upload "v$(VERSION)" \
 		$(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz \
-		$(RELEASE_DIR)/$(NAME)-$(VERSION).sha256 \
+		$(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz.sha256 \
 		--clobber 2>/dev/null || \
 		gh release create "v$(VERSION)" \
 			--title "v$(VERSION)" \
 			--notes "Release v$(VERSION)" \
 			$(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz \
-			$(RELEASE_DIR)/$(NAME)-$(VERSION).sha256
+			$(RELEASE_DIR)/$(NAME)-$(VERSION).tar.gz.sha256
 	$(OK) "Deploy completo: https://github.com/$(REPO)/releases/tag/v$(VERSION)"
 
 #===============================================================================

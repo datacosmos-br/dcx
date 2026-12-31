@@ -4,6 +4,9 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +16,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 )
+
+// maxFileSize caps a downloaded archive and a binary extracted from one.
+const maxFileSize = 256 << 20
 
 type PlatformString struct {
 	Default string
@@ -51,6 +57,7 @@ type ToolConfig struct {
 	Required      bool              `yaml:"required"`
 	Description   string            `yaml:"description"`
 	URLs          map[string]string `yaml:"urls"`
+	SHA256        map[string]string `yaml:"sha256"` // Digest of the archive, by platform.
 	Binary        string            `yaml:"binary"`
 	ArchiveBinary PlatformString    `yaml:"archive_binary"` // Name inside archive, optionally platform-specific.
 	Extract       string            `yaml:"extract"`
@@ -246,6 +253,17 @@ func toolsInstall(name string, force bool) error {
 	if err := downloadFile(url, archivePath); err != nil {
 		return fmt.Errorf("download failed: %w", err)
 	}
+	defer os.Remove(archivePath)
+
+	if config.Settings.VerifyChecksum {
+		expected := tool.SHA256[platform]
+		if expected == "" {
+			return fmt.Errorf("no sha256 for %s on platform %s", name, platform)
+		}
+		if err := verifyChecksum(archivePath, expected); err != nil {
+			return err
+		}
+	}
 
 	// Extract - use ArchiveBinary if defined (for tools with different names in archive)
 	fmt.Println("  Extracting...")
@@ -255,18 +273,13 @@ func toolsInstall(name string, force bool) error {
 	}
 	if ext == ".zip" {
 		if err := extractFromZip(archivePath, binaryToFind, destPath); err != nil {
-			os.Remove(archivePath)
 			return fmt.Errorf("extraction failed: %w", err)
 		}
 	} else {
 		if err := extractFromTarGz(archivePath, binaryToFind, destPath); err != nil {
-			os.Remove(archivePath)
 			return fmt.Errorf("extraction failed: %w", err)
 		}
 	}
-
-	// Cleanup
-	os.Remove(archivePath)
 
 	fmt.Printf("  Installed: %s\n", destPath)
 	return nil
@@ -344,14 +357,53 @@ func downloadFile(url, dest string) error {
 		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, resp.Status)
 	}
 
-	out, err := os.Create(dest)
+	return writeFile(dest, 0644, resp.Body)
+}
+
+// writeFile replaces dest with the content of src. On any failure, including
+// content larger than maxFileSize, dest is left as it was.
+func writeFile(dest string, perm os.FileMode, src io.Reader) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".tmp-*")
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
 
-	_, err = io.Copy(out, resp.Body)
-	return err
+	switch _, err = io.CopyN(tmp, src, maxFileSize+1); {
+	case err == nil:
+		return fmt.Errorf("%s exceeds %d bytes", filepath.Base(dest), maxFileSize)
+	case !errors.Is(err, io.EOF):
+		return err
+	}
+	if err = tmp.Chmod(perm); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dest)
+}
+
+func verifyChecksum(path, expected string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
+		return err
+	}
+	if actual := hex.EncodeToString(hash.Sum(nil)); actual != expected {
+		return fmt.Errorf("checksum mismatch for %s: got %s, want %s", filepath.Base(path), actual, expected)
+	}
+	return nil
 }
 
 func extractFromTarGz(archive, binaryName, dest string) error {
@@ -386,16 +438,7 @@ func extractFromTarGz(archive, binaryName, dest string) error {
 		// Find the binary - check various naming patterns
 		baseName := filepath.Base(header.Name)
 		if matchesBinaryName(baseName, binaryName) {
-			out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
-			if err != nil {
-				return err
-			}
-			if _, err := io.Copy(out, tr); err != nil {
-				out.Close()
-				return err
-			}
-			out.Close()
-			return nil
+			return writeFile(dest, 0755, tr)
 		}
 	}
 
@@ -420,21 +463,8 @@ func extractFromZip(archive, binaryName, dest string) error {
 			if err != nil {
 				return err
 			}
-
-			out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
-			if err != nil {
-				rc.Close()
-				return err
-			}
-
-			_, err = io.Copy(out, rc)
-			rc.Close()
-			out.Close()
-
-			if err != nil {
-				return err
-			}
-			return nil
+			defer rc.Close()
+			return writeFile(dest, 0755, rc)
 		}
 	}
 

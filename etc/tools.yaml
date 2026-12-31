@@ -17,6 +17,7 @@ settings:
 #   description: Human-readable description
 #   homepage: Official project URL
 #   urls: Platform-specific download URLs from official releases
+#   sha256: Digest of each platform's archive; update it with version
 #   binary: Name of the binary after extraction
 #   archive_binary: Name inside the archive (if different from binary)
 #   extract: Archive format (tar.gz or zip)
@@ -39,6 +40,12 @@ tools:
       darwin-amd64: "https://github.com/charmbracelet/gum/releases/download/v{version}/gum_{version}_Darwin_x86_64.tar.gz"
       darwin-arm64: "https://github.com/charmbracelet/gum/releases/download/v{version}/gum_{version}_Darwin_arm64.tar.gz"
       windows-amd64: "https://github.com/charmbracelet/gum/releases/download/v{version}/gum_{version}_Windows_x86_64.zip"
+    sha256:
+      linux-amd64: "ee81b7ccbeb205fec50175371d787aef5a27b83b607a9d7cf64e5a88fbfc0b55"
+      linux-arm64: "d062b4b2934f26ccb4c2ed31c6db19fa3f011d969e366020b39bc0934cdd00e2"
+      darwin-amd64: "00189d1b873a9fdf54c3e081f2b02e6a8ba3d8f8f5becdc9e29356ef7c9d5fa2"
+      darwin-arm64: "0bd8e6c180084654728f43c0a9ae0afd7ba6401a5fbcac99cbb2edfbead279ae"
+      windows-amd64: "d4f8b97b2b4d4e670b373141920a4897429d3f789ded54b32e1f7536634ede81"
 
   yq:
     version: "4.44.3"
@@ -53,6 +60,12 @@ tools:
       darwin-amd64: "https://github.com/mikefarah/yq/releases/download/v{version}/yq_darwin_amd64.tar.gz"
       darwin-arm64: "https://github.com/mikefarah/yq/releases/download/v{version}/yq_darwin_arm64.tar.gz"
       windows-amd64: "https://github.com/mikefarah/yq/releases/download/v{version}/yq_windows_amd64.zip"
+    sha256:
+      linux-amd64: "a347ccde5e32c607670e15526e295c58a555a68cbb36d15cf18d24fd7af0e2fd"
+      linux-arm64: "7d518dba109935819c938be9269ff9413bd1b7546c157289eb0fdf82e49616f7"
+      darwin-amd64: "aef272833129cd047d0574bde774d1a98857740cbcda63eeb73b524e935aa9d0"
+      darwin-arm64: "e53e12787e597e81f485a024d28e70dbe09e90e01ea08da060d8b0bc61f7fd38"
+      windows-amd64: "665935ebd2b0b0adb152934e0932f7d55f19d4bc54408c394dc63db82ba39a67"
     archive_binary:
       linux-amd64: "yq_linux_amd64"
       linux-arm64: "yq_linux_arm64"
@@ -77,6 +90,12 @@ tools:
       darwin-amd64: "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-x86_64-apple-darwin.tar.gz"
       darwin-arm64: "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-aarch64-apple-darwin.tar.gz"
       windows-amd64: "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-x86_64-pc-windows-msvc.zip"
+    sha256:
+      linux-amd64: "4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e"
+      linux-arm64: "c827481c4ff4ea10c9dc7a4022c8de5db34a5737cb74484d62eb94a95841ab2f"
+      darwin-amd64: "fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3"
+      darwin-arm64: "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be"
+      windows-amd64: "d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1"
 
   fd:
     version: "10.2.0"
@@ -91,6 +110,12 @@ tools:
       darwin-amd64: "https://github.com/sharkdp/fd/releases/download/v{version}/fd-v{version}-x86_64-apple-darwin.tar.gz"
       darwin-arm64: "https://github.com/sharkdp/fd/releases/download/v{version}/fd-v{version}-aarch64-apple-darwin.tar.gz"
       windows-amd64: "https://github.com/sharkdp/fd/releases/download/v{version}/fd-v{version}-x86_64-pc-windows-msvc.zip"
+    sha256:
+      linux-amd64: "d9bfa25ec28624545c222992e1b00673b7c9ca5eb15393c40369f10b28f9c932"
+      linux-arm64: "6de8be7a3d8ca27954a6d1e22bc327af4cf6fc7622791e68b820197f915c422b"
+      darwin-amd64: "991a648a58870230af9547c1ae33e72cb5c5199a622fe5e540e162d6dba82d48"
+      darwin-arm64: "ae6327ba8c9a487cd63edd8bddd97da0207887a66d61e067dfe80c1430c5ae36"
+      windows-amd64: "92ac9e6b0a0c6ecdab638ffe210dc786403fff4c66373604cf70df27be45e4fe"
 
   sd:
     version: "1.0.0"
@@ -106,6 +131,11 @@ tools:
       darwin-amd64: "https://github.com/chmln/sd/releases/download/v{version}/sd-v{version}-x86_64-apple-darwin.tar.gz"
       darwin-arm64: "https://github.com/chmln/sd/releases/download/v{version}/sd-v{version}-aarch64-apple-darwin.tar.gz"
       windows-amd64: "https://github.com/chmln/sd/releases/download/v{version}/sd-v{version}-x86_64-pc-windows-msvc.zip"
+    sha256:
+      linux-amd64: "9f42e4fec7848fa8d6eeab7b1090f5c9c9e374c94a9974db6ff33df052c9e132"
+      darwin-amd64: "8408eb83c7988cdc72afc4d171795201999ba4d321c7728921ff85565915e75d"
+      darwin-arm64: "a764ac9b966c6f0cfeaa66f2ad2d4945b08f8d93d973ed1a62bcbfbe1c27e981"
+      windows-amd64: "b7cc9937ebc1f736c87d5929b9ea2280053af10f8e320d9c20ca90c3af46a5d5"
 
   sg:
     version: "0.40.5"
@@ -120,6 +150,12 @@ tools:
       darwin-amd64: "https://github.com/ast-grep/ast-grep/releases/download/{version}/app-x86_64-apple-darwin.zip"
       darwin-arm64: "https://github.com/ast-grep/ast-grep/releases/download/{version}/app-aarch64-apple-darwin.zip"
       windows-amd64: "https://github.com/ast-grep/ast-grep/releases/download/{version}/app-x86_64-pc-windows-msvc.zip"
+    sha256:
+      linux-amd64: "9715cb5933a4d7fe9e4d8c2be870a9a82840c3f2ec4a57bdff7f15d0912cc676"
+      linux-arm64: "9596c2abfdf450203e5653e185d805133d5499f8c2cbb00b1aab54754ca70e13"
+      darwin-amd64: "4e1e6ae14aefb36a1a846bb6f1f951ca3f24895896161661c6cb589e0841fbd9"
+      darwin-arm64: "55c3a471a483daab49b6413972c3655087f2ce47335ab019067ed1fbf6672107"
+      windows-amd64: "50a596ef5231883ddae69f1960d27312bb2fe81254d67ef50e1794fc9820e863"
     archive_binary:
       linux-amd64: "ast-grep"
       linux-arm64: "ast-grep"

@@ -18,7 +18,7 @@ set -eo pipefail
 #===============================================================================
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-readonly PROJECT_NAME="DCX"
+readonly PROJECT_NAME="dcx"
 readonly TOOLS_YAML="${PROJECT_ROOT}/etc/tools.yaml"
 readonly SUPPORTED_PLATFORMS="linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64"
 
@@ -111,10 +111,12 @@ _create_release() {
     [[ "$platform" == windows-* ]] && dcx_binary="${dcx_binary}.exe"
 
     if [[ -f "$dcx_binary" ]]; then
-        local dest_name="dcx"
-        [[ "$platform" == windows-* ]] && dest_name="dcx.exe"
-        cp "$dcx_binary" "${package_dir}/bin/${dest_name}"
-        chmod +x "${package_dir}/bin/${dest_name}"
+        if [[ "$platform" == windows-* ]]; then
+            cp "$dcx_binary" "${package_dir}/bin/dcx.exe"
+        else
+            # The wrapper runs plugin and update, and the binary next to it runs the rest
+            cp "${PROJECT_ROOT}/bin/dcx" "$dcx_binary" "${package_dir}/bin/"
+        fi
         _log "dcx binary: OK"
     else
         _fatal "dcx binary not found: $dcx_binary (run 'make build-all' first)"

@@ -312,45 +312,12 @@ _install_remote() {
     extracted_dir=$(find "$TMP_DIR" -maxdepth 1 -type d -name "${PROJECT_NAME}-*" 2>/dev/null | head -1)
     [[ -z "$extracted_dir" ]] && extracted_dir="$TMP_DIR"
 
-    # Install files (with atomic overwrites)
+    # Install files
     _step "Installing to ${install_dir}..."
     mkdir -p "$install_dir"/{bin,lib,etc,plugins,share/completions}
     mkdir -p "$bin_dir"
 
-    # Copy files with overwrite (remove existing first to avoid conflicts)
-    # lib/
-    if [[ -d "$extracted_dir/lib" ]]; then
-        find "$extracted_dir/lib" -type f | while read -r src; do
-            local rel="${src#$extracted_dir/lib/}"
-            local dest="$install_dir/lib/$rel"
-            mkdir -p "$(dirname "$dest")"
-            rm -f "$dest" 2>/dev/null || true
-            cp "$src" "$dest"
-        done
-    fi
-
-    # etc/
-    if [[ -d "$extracted_dir/etc" ]]; then
-        find "$extracted_dir/etc" -type f | while read -r src; do
-            local rel="${src#$extracted_dir/etc/}"
-            local dest="$install_dir/etc/$rel"
-            mkdir -p "$(dirname "$dest")"
-            rm -f "$dest" 2>/dev/null || true
-            cp "$src" "$dest"
-        done
-    fi
-
-    # bin/ (with executable permissions)
-    if [[ -d "$extracted_dir/bin" ]]; then
-        find "$extracted_dir/bin" -type f | while read -r src; do
-            local rel="${src#$extracted_dir/bin/}"
-            local dest="$install_dir/bin/$rel"
-            mkdir -p "$(dirname "$dest")"
-            rm -f "$dest" 2>/dev/null || true
-            cp "$src" "$dest"
-            chmod +x "$dest" 2>/dev/null || true
-        done
-    fi
+    cp -Rf "$extracted_dir"/{lib,etc,bin} "$install_dir/" || _fatal "Could not install to ${install_dir}"
 
     # VERSION file
     rm -f "$install_dir/VERSION" 2>/dev/null || true
@@ -362,11 +329,10 @@ _install_remote() {
 
     _log "Files installed"
 
-    # Setup dcx command in user's PATH (atomic overwrite)
+    # Setup dcx command in user's PATH
     if [[ -f "$install_dir/bin/dcx" ]]; then
-        rm -f "$bin_dir/dcx" 2>/dev/null || true
-        cp "$install_dir/bin/dcx" "$bin_dir/dcx"
-        chmod +x "$bin_dir/dcx"
+        # The wrapper finds DCX_HOME through the link
+        ln -sf "../share/${PROJECT_NAME}/bin/dcx" "$bin_dir/dcx" || _fatal "Could not install ${bin_dir}/dcx"
         _log "Installed dcx to ${bin_dir}/dcx"
     elif [[ -f "$install_dir/bin/dcx.exe" ]]; then
         rm -f "$bin_dir/dcx.exe" 2>/dev/null || true

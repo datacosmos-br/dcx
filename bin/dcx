@@ -23,13 +23,10 @@ _dcx_go_binary() {
     local platform
     platform="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
 
-    # 1. Development: binary in same dir as wrapper
+    # 1. Binary in same dir as wrapper
     [[ -x "$DCX_HOME/bin/dcx-${platform}" ]] && echo "$DCX_HOME/bin/dcx-${platform}" && return 0
 
-    # 2. Installed: binary in share/dcx/bin/
-    [[ -x "$DCX_HOME/share/dcx/bin/dcx-${platform}" ]] && echo "$DCX_HOME/share/dcx/bin/dcx-${platform}" && return 0
-
-    # 3. Symlink dcx-go
+    # 2. Symlink dcx-go
     [[ -x "$DCX_HOME/bin/dcx-go" ]] && echo "$DCX_HOME/bin/dcx-go" && return 0
 
     return 1
@@ -66,6 +63,7 @@ _dcx_shell_help() {
     cat << 'EOF'
 DCX Shell Commands (require bash):
   plugin      Manage plugins (list, install, remove, load)
+  update      Update dcx to the latest or a given version
   source      Source a DCX library in current shell
   env         Print environment for shell eval
 
@@ -83,6 +81,13 @@ case "${1:-help}" in
     plugin)
         shift
         _dcx_plugin "$@"
+        ;;
+
+    update)
+        shift
+        source "$DCX_HOME/lib/update.sh"
+        dc_self_update "$@"
+        exit # The update replaced this file; do not read further
         ;;
 
     source)

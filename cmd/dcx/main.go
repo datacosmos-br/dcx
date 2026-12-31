@@ -79,6 +79,8 @@ Commands:
   binary      Find bundled or system binary
   tools       Manage bundled tools (list, install, check)
   config      Manage configuration
+  plugin      Manage plugins (needs bash)
+  update      Update dcx to the latest or a given version (needs bash)
   validate    Test all bundled tools work correctly
   lint        Lint shell scripts with ast-grep
   help        Show this help message

@@ -70,6 +70,15 @@ dc_check_update() {
 dc_self_update() {
     local target_version="${1:-}"
 
+    if [[ -n "$target_version" && ! "$target_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+        echo "Usage: dcx update [X.Y.Z]" >&2
+        return 1
+    fi
+    if [[ -e "$DCX_HOME/.git" ]]; then
+        echo "ERROR: $DCX_HOME is a git checkout. Update it with git." >&2
+        return 1
+    fi
+
     echo "${DCX_PROJECT_NAME} - Update"
     echo "========================"
     echo ""

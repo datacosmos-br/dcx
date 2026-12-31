@@ -408,28 +408,7 @@ binaries-check: ## Verifica binários presentes
 .PHONY: install
 install: ## Instala versão de desenvolvimento em ~/.local
 	$(INFO) "Instalando $(NAME) v$(VERSION) (desenvolvimento)..."
-	@mkdir -p $(INSTALL_DIR)/{lib,etc,bin,plugins,share/completions}
-	@mkdir -p $(PREFIX)/bin
-	@# Copia arquivos
-	@cp -r lib/* $(INSTALL_DIR)/lib/ 2>/dev/null || true
-	@cp -r etc/* $(INSTALL_DIR)/etc/ 2>/dev/null || true
-	@cp VERSION $(INSTALL_DIR)/ 2>/dev/null || true
-	@# Copia binários (se existirem)
-	@for tool in gum yq rg fd sd sg; do \
-		if [ -f "$(BIN_DIR)/$${tool}-$(PLATFORM)" ]; then \
-			cp "$(BIN_DIR)/$${tool}-$(PLATFORM)" "$(INSTALL_DIR)/bin/"; \
-			ln -sf "$${tool}-$(PLATFORM)" "$(INSTALL_DIR)/bin/$${tool}"; \
-		elif [ -f "$(BIN_DIR)/$${tool}" ]; then \
-			cp "$(BIN_DIR)/$${tool}" "$(INSTALL_DIR)/bin/"; \
-		fi; \
-	done
-	@# Copia completions
-	@cp -r bin/completions $(INSTALL_DIR)/bin/ 2>/dev/null || true
-	@# Copia dcx para PATH
-	@cp bin/dcx $(PREFIX)/bin/dcx
-	@chmod +x $(PREFIX)/bin/dcx
-	@# Configura DCX_HOME
-	@sed -i "s|DCX_HOME=.*|DCX_HOME=\"$(INSTALL_DIR)\"|" $(PREFIX)/bin/dcx 2>/dev/null || true
+	@./install.sh --local --prefix "$(PREFIX)"
 	$(OK) "Instalado em $(INSTALL_DIR)"
 	@echo ""
 	@printf "  Adicione ao seu ~/.bashrc ou ~/.zshrc:\n"
@@ -439,7 +418,7 @@ install: ## Instala versão de desenvolvimento em ~/.local
 .PHONY: update
 update: ## Atualiza instalação atual para última versão
 	$(INFO) "Atualizando $(NAME)..."
-	@bash -c 'source lib/constants.sh && source lib/update.sh && dc_self_update'
+	@"$(PREFIX)/bin/dcx" update
 	$(OK) "Atualização concluída"
 	@echo ""
 

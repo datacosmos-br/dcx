@@ -48,7 +48,7 @@ dc_copy_install_files() {
     mkdir -p "$install_dir"/{bin,lib,etc} || return 1
 
     # Copy core files
-    cp -Rf "${source_dir}"/{lib,etc,VERSION} "$install_dir/" || return 1
+    cp -Rf "${source_dir}"/{lib,etc} "$install_dir/" || return 1
     if [[ -d "${source_dir}/bin/completions" ]]; then
         cp -Rf "${source_dir}/bin/completions" "$install_dir/bin/" || return 1
     fi
@@ -58,6 +58,9 @@ dc_copy_install_files() {
         [[ -f "$binary" ]] || continue
         cp -f "$binary" "$install_dir/bin/" || return 1
     done
+
+    # Last, so that an update that stops half-way can run again
+    cp -f "${source_dir}/VERSION" "$install_dir/" || return 1
 }
 
 #===============================================================================
@@ -139,7 +142,8 @@ dc_install_local() {
     dc_setup_binary_symlinks "$install_dir" || return 1
 
     # Only the wrapper is exposed to PATH; it finds DCX_HOME through the link
-    ln -sf "../share/${DCX_PROJECT_NAME}/bin/dcx" "${prefix}/bin/dcx" || return 1
+    # The target is absolute because <prefix>/bin can be a link itself
+    ln -sf "$(cd "$install_dir" && pwd -P)/bin/dcx" "${prefix}/bin/dcx" || return 1
 
     dc_log "Installed to ${install_dir}"
     echo ""

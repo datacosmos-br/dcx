@@ -419,6 +419,7 @@ install: ## Instala versão de desenvolvimento em ~/.local
 .PHONY: update
 update: ## Atualiza instalação atual para última versão
 	$(INFO) "Atualizando $(NAME)..."
+	@[ -L "$(PREFIX)/bin/dcx" ] || { echo "Instalação ausente ou antiga em $(PREFIX): rode 'make install'" >&2; exit 1; }
 	@"$(PREFIX)/bin/dcx" update
 	$(OK) "Atualização concluída"
 	@echo ""

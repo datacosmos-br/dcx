@@ -31,7 +31,13 @@ cat > "$TMP_DIR/stub/readlink" << EOF
 [[ "\$1" == -* ]] && exit 1
 exec "$(command -v readlink)" "\$@"
 EOF
-chmod +x "$TMP_DIR/stub/go" "$TMP_DIR/stub/readlink"
+# Downloads come from the packages this test creates.
+cat > "$TMP_DIR/stub/curl" << EOF
+#!/usr/bin/env bash
+[[ "\$2" == --head ]] && exec test -f "$TMP_DIR/packages/\${3##*/}"
+exec cp "$TMP_DIR/packages/\${2##*/}" "\$4"
+EOF
+chmod +x "$TMP_DIR/stub/go" "$TMP_DIR/stub/readlink" "$TMP_DIR/stub/curl"
 export PATH="$TMP_DIR/stub:$PATH"
 
 release() { "$PROJECT/scripts/create-platform-release.sh" "${1:-linux-arm64}" 9.9.9 "$TMP_DIR/${2:-release}"; }
@@ -79,14 +85,18 @@ test_installed_package() {
 }
 
 test_installed_locally() {
-    # An older install left a copy of the wrapper
-    mkdir -p "$TMP_DIR/local/bin"
+    # <prefix>/bin is a link, and an older install left a copy of the wrapper
+    mkdir -p "$TMP_DIR/local" "$TMP_DIR/dotfiles/deep/bin"
+    ln -s "$TMP_DIR/dotfiles/deep/bin" "$TMP_DIR/local/bin"
     cp "$PROJECT/bin/dcx" "$TMP_DIR/local/bin/dcx"
     echo tool > "$PROJECT/bin/yq-$DCX_PLATFORM"
     run_test "source tree installs" \
         "bash -c 'source \"\$1/lib/shared.sh\"; dc_install_local \"\$1\" \"\$2\"' _ '$PROJECT' '$TMP_DIR/local'"
     check_installed "$TMP_DIR/local"
     run_test "it has the tools of the tree" "[[ -f '$TMP_DIR/local/share/dcx/bin/yq' ]]"
+    run_test "dcx update installs another version" \
+        "clean_dcx '$TMP_DIR/local/bin/dcx' update 9.9.9 && [[ \$(cat '$TMP_DIR/local/share/dcx/VERSION') == 9.9.9 ]]"
+    run_test "the updated dcx runs" "clean_dcx '$TMP_DIR/local/bin/dcx' plugin list"
 }
 
 test_windows_package() {

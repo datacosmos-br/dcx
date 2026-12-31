@@ -98,11 +98,7 @@ _create_release() {
     cp -r "${PROJECT_ROOT}/lib/"* "${package_dir}/lib/" 2>/dev/null || true
     cp -r "${PROJECT_ROOT}/etc/"* "${package_dir}/etc/" 2>/dev/null || true
 
-    if [[ -f "${PROJECT_ROOT}/VERSION" ]]; then
-        cp "${PROJECT_ROOT}/VERSION" "${package_dir}/"
-    else
-        echo "$version" > "${package_dir}/VERSION"
-    fi
+    echo "$version" > "${package_dir}/VERSION"
     _log "Base files copied"
 
     # Copy dcx binary

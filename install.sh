@@ -331,8 +331,8 @@ _install_remote() {
 
     # Setup dcx command in user's PATH
     if [[ -f "$install_dir/bin/dcx" ]]; then
-        # The wrapper finds DCX_HOME through the link
-        ln -sf "../share/${PROJECT_NAME}/bin/dcx" "$bin_dir/dcx" || _fatal "Could not install ${bin_dir}/dcx"
+        # The wrapper finds DCX_HOME through the link, and bin_dir can be a link itself
+        ln -sf "$(cd "$install_dir" && pwd -P)/bin/dcx" "$bin_dir/dcx" || _fatal "Could not install ${bin_dir}/dcx"
         _log "Installed dcx to ${bin_dir}/dcx"
     elif [[ -f "$install_dir/bin/dcx.exe" ]]; then
         rm -f "$bin_dir/dcx.exe" 2>/dev/null || true
@@ -387,7 +387,7 @@ _print_success() {
     echo -e "    ${CYAN}dcx version${NC}     Show version"
     echo -e "    ${CYAN}dcx help${NC}        Show help"
     echo -e "    ${CYAN}dcx tools list${NC}  List available tools"
-    echo -e "    ${CYAN}dcx update${NC}      Check for updates"
+    [[ ! -e "${prefix}/bin/dcx" ]] || echo -e "    ${CYAN}dcx update${NC}      Check for updates"
     echo ""
 
     # Check PATH

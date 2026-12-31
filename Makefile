@@ -110,6 +110,10 @@ help:
 # DEVELOPMENT
 #===============================================================================
 
+.PHONY: setup
+setup: ## Prepara o checkout (dependências Go)
+	@go mod download
+
 .PHONY: lint
 lint: ## Shellcheck
 	$(INFO) "Rodando shellcheck..."

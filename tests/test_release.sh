@@ -25,7 +25,13 @@ cat > "$TMP_DIR/stub/go" << 'EOF'
 echo tool > "$6/gum${ext:-}"
 [[ -z "${FETCH_FAILS:-}" ]]
 EOF
-chmod +x "$TMP_DIR/stub/go"
+# The readlink of older macOS versions has no -f.
+cat > "$TMP_DIR/stub/readlink" << EOF
+#!/usr/bin/env bash
+[[ "\$1" == -* ]] && exit 1
+exec "$(command -v readlink)" "\$@"
+EOF
+chmod +x "$TMP_DIR/stub/go" "$TMP_DIR/stub/readlink"
 export PATH="$TMP_DIR/stub:$PATH"
 
 release() { "$PROJECT/scripts/create-platform-release.sh" "${1:-linux-arm64}" 9.9.9 "$TMP_DIR/${2:-release}"; }
@@ -54,7 +60,11 @@ check_installed() {
     run_test "dcx plugin runs" "clean_dcx '$prefix/bin/dcx' plugin list"
     run_test "dcx update runs" \
         "[[ \$(clean_dcx '$prefix/bin/dcx' update \"\$(cat '$home/VERSION')\") == *'Already up to date'* ]]"
-    run_test "dcx update refuses what is not a version" "! clean_dcx '$prefix/bin/dcx' update --help"
+    run_test "dcx update refuses what is not a version" \
+        "[[ \$(clean_dcx '$prefix/bin/dcx' update 1.2.3x 2>&1) == Usage:* ]]"
+    ln -s "$prefix/bin/dcx" "$prefix/linked"
+    run_test "a link to the command works" \
+        "[[ \$(clean_dcx '$prefix/linked' version) == *'DCX_HOME: $home'* ]]"
 }
 
 test_installed_package() {

@@ -408,6 +408,7 @@ binaries-check: ## Verifica binários presentes
 .PHONY: install
 install: ## Instala versão de desenvolvimento em ~/.local
 	$(INFO) "Instalando $(NAME) v$(VERSION) (desenvolvimento)..."
+	@./scripts/build.sh
 	@./install.sh --local --prefix "$(PREFIX)"
 	$(OK) "Instalado em $(INSTALL_DIR)"
 	@echo ""

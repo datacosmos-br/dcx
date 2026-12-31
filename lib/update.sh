@@ -70,7 +70,7 @@ dc_check_update() {
 dc_self_update() {
     local target_version="${1:-}"
 
-    if [[ -n "$target_version" && ! "$target_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+    if [[ -n "$target_version" && ! "$target_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         echo "Usage: dcx update [X.Y.Z]" >&2
         return 1
     fi

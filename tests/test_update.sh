@@ -120,6 +120,10 @@ test_release_checksum() {
 
     echo file > "$TMP_DIR/blocked"
     run_test "failed copy is reported" "! dc_copy_install_files '$TMP_DIR/dcx-9.9.9' '$TMP_DIR/blocked'"
+    mkdir -p "$TMP_DIR/dcx-9.9.9/bin/completions" "$TMP_DIR/stopped/bin"
+    echo file > "$TMP_DIR/stopped/bin/completions"
+    run_test "a copy that stops half-way keeps the old version" \
+        "! dc_copy_install_files '$TMP_DIR/dcx-9.9.9' '$TMP_DIR/stopped' && [[ ! -e '$TMP_DIR/stopped/VERSION' ]]"
     run_test "incomplete release is refused" "! dc_copy_install_files '$TMP_DIR' '$TMP_DIR/partial'"
 }
 

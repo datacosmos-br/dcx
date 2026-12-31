@@ -40,6 +40,7 @@ share/
 # Binaries directory (generated, not committed to git)
 # Built during make binaries/release - download fresh on clone
 bin/
+/dcx
 
 # ===========================================
 # AI/Agent Development Files (not for repo)

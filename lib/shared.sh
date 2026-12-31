@@ -48,16 +48,19 @@ dc_copy_install_files() {
     mkdir -p "$install_dir"/{bin,lib,etc} || return 1
 
     # Copy core files
-    cp -Rf "${source_dir}"/{lib,etc,VERSION} "$install_dir/" || return 1
+    cp -Rf "${source_dir}"/{lib,etc} "$install_dir/" || return 1
     if [[ -d "${source_dir}/bin/completions" ]]; then
         cp -Rf "${source_dir}/bin/completions" "$install_dir/bin/" || return 1
     fi
 
-    # Copy the wrapper and Go binaries (dcx-linux-amd64, dcx-darwin-arm64, etc.)
-    for binary in "${source_dir}"/bin/dcx "${source_dir}"/bin/dcx-*; do
+    # Copy the wrapper, Go binaries and tools (gum, gum-linux-amd64, etc.)
+    for binary in "${source_dir}"/bin/{dcx,gum,yq,rg,fd,sd,sg}{,-*}; do
         [[ -f "$binary" ]] || continue
         cp -f "$binary" "$install_dir/bin/" || return 1
     done
+
+    # Last, so that an update that stops half-way can run again
+    cp -f "${source_dir}/VERSION" "$install_dir/" || return 1
 }
 
 #===============================================================================
@@ -138,12 +141,9 @@ dc_install_local() {
     # Setup binary symlinks
     dc_setup_binary_symlinks "$install_dir" || return 1
 
-    # Copy dcx wrapper to prefix/bin (only this is exposed to PATH)
-    # The wrapper auto-detects DCX_HOME and finds binaries in share/dcx/bin/
-    if [[ -f "$install_dir/bin/dcx" ]]; then
-        cp "$install_dir/bin/dcx" "${prefix}/bin/dcx"
-        chmod +x "${prefix}/bin/dcx"
-    fi
+    # Only the wrapper is exposed to PATH; it finds DCX_HOME through the link
+    # The target is absolute because <prefix>/bin can be a link itself
+    ln -sf "$(cd "$install_dir" && pwd -P)/bin/dcx" "${prefix}/bin/dcx" || return 1
 
     dc_log "Installed to ${install_dir}"
     echo ""

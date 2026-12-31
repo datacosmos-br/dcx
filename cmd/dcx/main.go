@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 )
 
 // Version is set at build time
@@ -69,6 +70,13 @@ func printVersion() {
 }
 
 func printHelp() {
+	// The wrapper has these commands, and the Windows package does not ship it
+	wrapper := `  plugin      Manage plugins (needs bash 4.4 or later)
+  update      Update dcx to the latest or a given version (needs bash 4.4 or later)
+`
+	if runtime.GOOS == "windows" {
+		wrapper = ""
+	}
 	fmt.Printf(`DCX v%s - Datacosmos Command eXecutor
 
 Usage: dcx <command> [options]
@@ -79,7 +87,7 @@ Commands:
   binary      Find bundled or system binary
   tools       Manage bundled tools (list, install, check)
   config      Manage configuration
-  validate    Test all bundled tools work correctly
+%s  validate    Test all bundled tools work correctly
   lint        Lint shell scripts with ast-grep
   help        Show this help message
 
@@ -97,5 +105,5 @@ Environment:
   DCX_HOME     Installation directory
 
 For more information: https://github.com/datacosmos-br/dcx
-`, Version)
+`, Version, wrapper)
 }

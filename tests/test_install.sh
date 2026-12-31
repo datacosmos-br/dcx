@@ -19,6 +19,7 @@ with_installer() {
     rm -f "$TMP_DIR/executed" "$TMP_DIR/requested"
     INSTALLER="$INSTALLER" FIXTURES="$TMP_DIR" bash -c '
         source "$INSTALLER"
+        set -eo pipefail
         _download() {
             echo "$1" >> "$FIXTURES/requested"
             [[ "$1" != *.sha256 ]] && cp "$FIXTURES/plugin.sh" "$2"

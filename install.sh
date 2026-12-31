@@ -16,9 +16,6 @@
 #   ./install.sh [--prefix PATH] [--version X.Y.Z] [--force] [--no-tools]
 #===============================================================================
 
-# Strict mode (but handle unbound vars gracefully for curl|bash)
-set -eo pipefail
-
 #===============================================================================
 # CONSTANTS
 #===============================================================================
@@ -639,5 +636,6 @@ main() {
 
 # Run unless sourced; BASH_SOURCE is empty under curl | bash
 if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+    set -eo pipefail
     main "$@"
 fi

@@ -38,8 +38,8 @@ test_initialization() {
 
 test_retry() {
     local output
-    output=$(bash -c 'set -e; source "$1/core.sh"; core_retry 2 0 false; echo unreachable' _ "$LIB_DIR" 2>&1) || true
-    run_test "core_retry makes every attempt under set -e" "[[ \"\$output\" == *'failed after 2 attempts' ]]"
+    output=$(bash -c 'set -e; source "$1/core.sh"; attempt() { echo try >&2; false; }; core_retry 2 0 attempt' _ "$LIB_DIR" 2>&1) || true
+    run_test "core_retry makes every attempt under set -e" "[[ \"\$output\" == *try*try*'failed after 2 attempts' ]]"
 }
 
 #-------------------------------------------------------------------------------

@@ -31,7 +31,7 @@ test_plugin_registry() {
     run_test "a name with a path is refused" "! with_installer '_install_plugin org/dcx-demo'"
     run_test "nothing is installed" "[[ ! -e '$XDG_CONFIG_HOME' ]]"
     run_test "lib/plugin.sh registers the same plugins" \
-        "[[ \$(grep -A2 'A PLUGIN_REGISTRY' '$INSTALLER' | tail -1) == \$(grep -A2 'A DCX_PLUGIN_REGISTRY' '$LIB_DIR/plugin.sh' | tail -1) ]]"
+        "[[ \$(grep -A1 'A PLUGIN_REGISTRY' '$INSTALLER' | tail -1) == \"\$(grep -A1 'A DCX_PLUGIN_REGISTRY' '$LIB_DIR/plugin.sh' | tail -1)\" ]]"
 }
 
 test_plugin_commit() {
@@ -46,6 +46,15 @@ test_plugin_commit() {
     run_test "a failed plugin does not stop the next one" "[[ -f '$DEMO_DIR/plugin.yaml' ]]"
     run_test "the plugin is at the registered commit" "[[ \$(git -C '$DEMO_DIR' rev-parse HEAD) == $DEMO_COMMIT ]]"
     run_test "the failure is reported" "[[ \"\$output\" == *'1 plugin(s) failed'* && \"\$output\" != *'exit 0' ]]"
+
+    local install="with_installer 'PLUGIN_REGISTRY[demo]=\"org/dcx-demo $DEMO_COMMIT\"; _install_plugin demo'"
+    run_test "an installed plugin is accepted" "$install"
+    git -C "$DEMO_DIR" fetch --quiet origin "$DEMO_NEXT"
+    git -C "$DEMO_DIR" checkout --quiet "$DEMO_NEXT"
+    run_test "an installed plugin at another commit is refused" "! $install"
+    git -C "$DEMO_DIR" checkout --quiet "$DEMO_COMMIT"
+    echo changed > "$DEMO_DIR/plugin.yaml"
+    run_test "a changed plugin is refused" "! $install"
 }
 
 test_checksum_is_required() {

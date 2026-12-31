@@ -154,7 +154,7 @@ dc_check_binaries() {
     done
 
     # Check Rust tools
-    for tool in rg fd sd; do
+    for tool in rg fd sd sg; do
         if [[ -x "$dc_home/bin/${tool}-${platform}" ]] || [[ -x "$dc_home/bin/$tool" ]]; then
             present+=("$tool")
         else

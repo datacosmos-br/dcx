@@ -415,7 +415,7 @@ install: ## Instala versão de desenvolvimento em ~/.local
 	@cp -r etc/* $(INSTALL_DIR)/etc/ 2>/dev/null || true
 	@cp VERSION $(INSTALL_DIR)/ 2>/dev/null || true
 	@# Copia binários (se existirem)
-	@for tool in gum yq rg fd sd; do \
+	@for tool in gum yq rg fd sd sg; do \
 		if [ -f "$(BIN_DIR)/$${tool}-$(PLATFORM)" ]; then \
 			cp "$(BIN_DIR)/$${tool}-$(PLATFORM)" "$(INSTALL_DIR)/bin/"; \
 			ln -sf "$${tool}-$(PLATFORM)" "$(INSTALL_DIR)/bin/$${tool}"; \

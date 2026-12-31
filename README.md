@@ -54,7 +54,7 @@ dcx update
 # Plugin management
 dcx plugin list              # List installed plugins
 dcx plugin install oracle    # Install a registered plugin
-dcx plugin install ORG/REPO@COMMIT  # Install any repo at a commit
+dcx plugin install ORG/REPO@COMMIT  # Install any repo at a full commit hash
 dcx plugin remove NAME       # Remove plugin
 dcx plugin update            # Move plugins to their registered commits
 

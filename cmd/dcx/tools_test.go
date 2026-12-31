@@ -126,6 +126,16 @@ func TestToolsInstallVerifiesChecksum(t *testing.T) {
 	}
 }
 
+func TestToolsInstallRejectsUnknownTool(t *testing.T) {
+	bin := filepath.Dir(installHome(t, nil, ""))
+	check(t, os.Mkdir(bin, 0o755))
+	check(t, os.WriteFile(filepath.Join(bin, "other"), nil, 0o755))
+
+	if err := toolsInstall("other", false); err == nil || !strings.Contains(err.Error(), "unknown tool") {
+		t.Fatalf("got error %v, want unknown tool", err)
+	}
+}
+
 func TestExtractRejectsOversizedBinary(t *testing.T) {
 	for name, tc := range map[string]struct {
 		archive []byte
@@ -172,9 +182,10 @@ func TestToolsFetchVerifiesOtherPlatforms(t *testing.T) {
 			})
 			dir := filepath.Join(t.TempDir(), "out")
 			err := toolsFetch(tc.platform, dir, nil)
-			entries, _ := os.ReadDir(dir)
+			entries, readErr := os.ReadDir(dir)
 			if tc.wantErr == "" {
 				check(t, err)
+				check(t, readErr)
 				if len(entries) != 1 || entries[0].Name() != "demo.exe" {
 					t.Fatalf("got %v, want only demo.exe", entries)
 				}
@@ -183,8 +194,8 @@ func TestToolsFetchVerifiesOtherPlatforms(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("got error %v, want %q", err, tc.wantErr)
 			}
-			if len(entries) != 0 {
-				t.Fatalf("files left behind: %v", entries)
+			if len(entries) != 0 || (readErr != nil && !os.IsNotExist(readErr)) {
+				t.Fatalf("files left behind: %v %v", entries, readErr)
 			}
 		})
 	}

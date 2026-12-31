@@ -104,7 +104,7 @@ install_release() (
 
 test_release_checksum() {
     test_setup
-    mkdir -p "$TMP_DIR/dcx-9.9.9/lib"
+    mkdir -p "$TMP_DIR/dcx-9.9.9"/{lib,etc}
     echo "9.9.9" > "$TMP_DIR/dcx-9.9.9/VERSION"
     tar -czf "$TMP_DIR/release.tar.gz" -C "$TMP_DIR" dcx-9.9.9
     local sum
@@ -113,9 +113,14 @@ test_release_checksum() {
     run_test "release without a published checksum is refused" "! install_release ''"
     run_test "release with another checksum is refused" \
         "! install_release '$(printf '0%.0s' {1..64})  dcx-9.9.9.tar.gz'"
+    run_test "checksum of another file is refused" "! install_release '$sum  other.tar.gz'"
     run_test "nothing is installed" "[[ ! -e '$TMP_DIR/installed' ]]"
     run_test "verified release installs" "install_release '$sum  dcx-9.9.9.tar.gz'"
     run_test "its files are in place" "[[ -f '$TMP_DIR/installed/VERSION' ]]"
+
+    echo file > "$TMP_DIR/blocked"
+    run_test "failed copy is reported" "! dc_copy_install_files '$TMP_DIR/dcx-9.9.9' '$TMP_DIR/blocked'"
+    run_test "incomplete release is refused" "! dc_copy_install_files '$TMP_DIR' '$TMP_DIR/partial'"
 }
 
 test_network() {

@@ -16,14 +16,15 @@ echo dcx > "$PROJECT/bin/dcx-linux-arm64"
 cat > "$TMP_DIR/stub/go" << 'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2 $3 $4" == "run ./cmd/dcx tools fetch" ]] || exit 2
-echo tool > "$6/gum"
+[[ "$5" == windows-* ]] && ext=".exe"
+echo tool > "$6/gum${ext:-}"
 [[ -z "${FETCH_FAILS:-}" ]]
 EOF
 chmod +x "$TMP_DIR/stub/go"
 export PATH="$TMP_DIR/stub:$PATH"
 
 release() { "$PROJECT/scripts/create-platform-release.sh" linux-arm64 9.9.9 "$TMP_DIR/release"; }
-binaries() { DCX_HOME="$PROJECT" "$PROJECT/scripts/build-binaries.sh" --platform linux-arm64; }
+binaries() { DCX_HOME="$PROJECT" "$PROJECT/scripts/build-binaries.sh" --platform "${1:-linux-arm64}"; }
 
 #-------------------------------------------------------------------------------
 # Test Groups
@@ -42,6 +43,8 @@ test_build_binaries() {
     run_test "nothing is left in bin" "[[ ! -e '$PROJECT/bin/gum-linux-arm64' ]]"
     run_test "fetched tool is installed for its platform" "binaries"
     run_test "it has the platform in its name" "[[ -f '$PROJECT/bin/gum-linux-arm64' ]]"
+    run_test "Windows tool keeps its extension" \
+        "binaries windows-amd64 && [[ -f '$PROJECT/bin/gum-windows-amd64.exe' ]]"
 }
 
 #-------------------------------------------------------------------------------

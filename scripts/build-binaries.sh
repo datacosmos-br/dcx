@@ -23,21 +23,23 @@ download_tools() {
     local platform="$1"
     shift
 
-    local tmp_dir file name
+    local tmp_dir file name binary ext=""
+    [[ "$platform" == windows-* ]] && ext=".exe"
     tmp_dir=$(mktemp -d)
     # shellcheck disable=SC2064
-    trap "rm -rf '$tmp_dir'" EXIT
+    trap "rm -rf ${tmp_dir@Q}" EXIT
 
     log "=== Platform: $platform ==="
     (cd "$PROJECT_DIR" && DCX_HOME="$PROJECT_DIR" go run ./cmd/dcx tools fetch "$platform" "$tmp_dir" "$@")
 
     for file in "$tmp_dir"/*; do
-        name=$(basename "$file")
-        mv "$file" "$BIN_DIR/${name}-${platform}"
+        name=$(basename "$file" "$ext")
+        binary="${name}-${platform}${ext}"
+        mv "$file" "$BIN_DIR/$binary"
         if [[ "$platform" == "$DCX_PLATFORM" ]]; then
-            ln -sf "${name}-${platform}" "$BIN_DIR/${name}"
+            ln -sf "$binary" "$BIN_DIR/${name}"
         fi
-        log "Installed: ${name}-${platform}"
+        log "Installed: $binary"
     done
     rm -rf "$tmp_dir"
 }
@@ -96,7 +98,7 @@ main() {
     if [[ "$cmd" == "check" ]]; then
         echo "Checking binaries for ${platforms[0]}..."
         for tool in gum yq rg fd sd sg; do
-            if [[ -x "$BIN_DIR/${tool}-${platforms[0]}" ]] || [[ -x "$BIN_DIR/${tool}" ]]; then
+            if [[ -x "$BIN_DIR/${tool}-${platforms[0]}" ]] || [[ -x "$BIN_DIR/${tool}-${platforms[0]}.exe" ]] || [[ -x "$BIN_DIR/${tool}" ]]; then
                 echo "  [OK] $tool"
             else
                 echo "  [--] $tool (not found)"

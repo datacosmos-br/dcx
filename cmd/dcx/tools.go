@@ -223,6 +223,10 @@ func toolsInstall(name string, force bool) error {
 		return err
 	}
 
+	if _, ok := config.Tools[name]; !ok {
+		return fmt.Errorf("unknown tool: %s", name)
+	}
+
 	destPath := filepath.Join(getBinDir(), name)
 
 	// Check if already installed

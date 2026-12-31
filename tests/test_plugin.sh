@@ -206,6 +206,13 @@ test_plugin_commit() {
     run_test "update refuses an unregistered plugin" "! _dc_update_plugin_dir '$DEMO_DIR'"
     run_test "update moves to the registered commit" \
         "[[ \$(updated_commit) == $DEMO_NEXT ]]"
+    git -C "$DEMO_DIR" remote set-url origin https://github.com/other/dcx-demo.git
+    run_test "update refuses a plugin from another repository" "[[ -z \$(updated_commit) ]]"
+
+    mv "$DEMO_DIR" "${DEMO_DIR%/*}/dcx-demo"
+    dc_init_plugin_dirs
+    run_test "a plugin at its old path counts as installed" \
+        "! dc_plugin_install org/dcx-demo@$DEMO_COMMIT && [[ ! -e '$DEMO_DIR' ]]"
 }
 
 # Update the demo plugin with a registry that has it at DEMO_NEXT.

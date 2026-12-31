@@ -323,11 +323,11 @@ _dc_resolve_plugin() {
     return 1
 }
 
-# Check out a commit of a GitHub repository in a plugin directory
+# Check out a commit of a plugin directory's origin
 _dc_checkout_plugin() {
-    local dir="$1" repo="$2" commit="$3"
+    local dir="$1" commit="$2"
 
-    git -C "$dir" fetch --quiet --depth 1 "https://github.com/${repo}.git" "$commit" &&
+    git -C "$dir" fetch --quiet --depth 1 origin "$commit" &&
         git -C "$dir" checkout --quiet --detach "$commit"
 }
 
@@ -342,14 +342,16 @@ _dc_install_single_plugin() {
     plugin_name="${plugin_name#dcx-}"
     dest="${XDG_CONFIG_HOME:-$HOME/.config}/dcx/plugins/${plugin_name}"
 
-    if [[ -e "$dest" ]]; then
+    if [[ -e "$dest" ]] || _dc_find_plugin_by_name "$plugin_name" >/dev/null; then
         echo "Plugin already installed: $plugin_name"
         echo "Use 'dcx plugin update $plugin_name' to update."
         return 1
     fi
 
     echo "Installing plugin: $plugin_name (from $repo at $commit)"
-    if ! git init --quiet "$dest" || ! _dc_checkout_plugin "$dest" "$repo" "$commit"; then
+    if ! git init --quiet "$dest" ||
+        ! git -C "$dest" remote add origin "https://github.com/${repo}.git" ||
+        ! _dc_checkout_plugin "$dest" "$commit"; then
         rm -rf "$dest"
         echo "Failed to install: $plugin_name"
         return 1
@@ -453,9 +455,14 @@ _dc_update_plugin_dir() {
         return 1
     fi
 
-    echo "Updating: $name"
     read -r repo commit <<< "${DCX_PLUGIN_REGISTRY[$name]}"
-    _dc_checkout_plugin "$plugin_dir" "$repo" "$commit"
+    if [[ "$(git -C "$plugin_dir" config remote.origin.url)" != "https://github.com/${repo}.git" ]]; then
+        echo "Plugin was not installed from ${repo}: $name. Remove it and install it again." >&2
+        return 1
+    fi
+
+    echo "Updating: $name"
+    _dc_checkout_plugin "$plugin_dir" "$commit"
 }
 
 dc_plugin_update() {

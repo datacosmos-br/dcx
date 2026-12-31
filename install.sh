@@ -547,12 +547,20 @@ _install_plugin() {
     read -r repo commit <<< "$plugin_source"
     local dest="${XDG_CONFIG_HOME:-$HOME/.config}/dcx/plugins/${plugin_name}"
 
-    if [[ -e "$dest" ]]; then
-        _log "Plugin '${plugin_name}' already installed"
-        return 0
-    fi
     if ! _command_exists git; then
         _warn "git not found. Install it to install plugins."
+        return 1
+    fi
+
+    # Older versions installed to dcx-<name>
+    [[ -e "${dest%/*}/dcx-${plugin_name}" ]] && dest="${dest%/*}/dcx-${plugin_name}"
+    if [[ -e "$dest" ]]; then
+        if [[ -d "$dest/.git" && "$(git -C "$dest" rev-parse HEAD)" == "$commit" &&
+            -z "$(git -C "$dest" status --porcelain)" ]]; then
+            _log "Plugin '${plugin_name}' already installed"
+            return 0
+        fi
+        _warn "${dest} is not plugin '${plugin_name}' at its registered commit. Remove it and install again."
         return 1
     fi
 
@@ -560,7 +568,8 @@ _install_plugin() {
 
     # Git checks what it downloads against the commit hash
     if git init --quiet "$dest" &&
-        git -C "$dest" fetch --quiet --depth 1 "https://github.com/${repo}.git" "$commit" &&
+        git -C "$dest" remote add origin "https://github.com/${repo}.git" &&
+        git -C "$dest" fetch --quiet --depth 1 origin "$commit" &&
         git -C "$dest" checkout --quiet --detach "$commit"; then
         _log "Plugin '${plugin_name}' installed"
     else
